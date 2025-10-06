@@ -74,12 +74,23 @@ CREATE INDEX IX_ChatFile_FileType ON tbl_chatfile(FileType);
 CREATE INDEX IX_ChatFile_UploadedDate ON tbl_chatfile(UploadedDate);
 ```
 
-#### Updated Table: `tbl_chatmessage`
+#### Updated Table: `tbl_chatmessage` (Existing Structure)
+Your existing table already has file support columns:
 ```sql
--- Add new columns to existing table
+-- Existing columns we'll use:
+-- MessageType varchar(20) DEFAULT 'Text'  -- Already supports 'File', 'Image'
+-- FileUrl varchar(500) DEFAULT NULL      -- We'll store API endpoint here
+-- FileName varchar(255) DEFAULT NULL     -- Original filename
+-- FileSize bigint DEFAULT NULL           -- File size in bytes
+
+-- Optional: Add attachment flag for easier querying
 ALTER TABLE tbl_chatmessage ADD COLUMN
-    HasAttachment tinyint(1) DEFAULT 0,
-ADD COLUMN AttachmentCount int DEFAULT 0;
+    HasAttachment tinyint(1) GENERATED ALWAYS AS (
+        CASE WHEN FileUrl IS NOT NULL THEN 1 ELSE 0 END
+    ) STORED;
+
+-- Add index for attachment queries
+CREATE INDEX idx_chatmessage_hasattachment ON tbl_chatmessage(HasAttachment);
 ```
 
 ## 🔧 Implementation Phases
@@ -135,9 +146,26 @@ public class FileMetadata
     public string FileType { get; set; } // 'Image' or 'Document'
     public string MimeType { get; set; }
     public string FileExtension { get; set; }
-    public string FileUrl { get; set; } // API endpoint for file download
-    public string ThumbnailUrl { get; set; } // API endpoint for thumbnail
+    public string FileUrl { get; set; } // API endpoint: /api/File/{ChatFileId}
+    public string ThumbnailUrl { get; set; } // API endpoint: /api/File/{ChatFileId}/thumbnail
     public bool HasThumbnail { get; set; }
+}
+
+// Updated ChatMessage to match your existing structure
+public class ChatMessage
+{
+    public ulong ChatMessageId { get; set; }
+    public ulong ChatRoomId { get; set; }
+    public ulong SenderAppUserId { get; set; }
+    public string MessageContent { get; set; }
+    public string MessageType { get; set; } // 'Text', 'File', 'Image'
+    public string FileUrl { get; set; } // API endpoint stored here
+    public string FileName { get; set; } // Original filename
+    public long? FileSize { get; set; } // File size in bytes
+    public DateTime SentDate { get; set; }
+    public bool IsDelivered { get; set; }
+    public bool IsRead { get; set; }
+    // ... other existing fields
 }
 ```
 
@@ -437,19 +465,25 @@ export class ConsultantMessagingComponent {
 
 ### Database Storage Benefits
 ```sql
--- Files stored directly in database
+-- Files stored directly in database (MySQL)
 tbl_chatfile:
-├── FileData (varbinary(max))     -- Original file binary data
-├── ThumbnailData (varbinary(max)) -- Thumbnail binary data
+├── FileData (longblob)           -- Original file binary data (up to 4GB)
+├── ThumbnailData (longblob)      -- Thumbnail binary data (for images)
 ├── Metadata (filename, size, type)
 └── Relationships (ChatMessageId)
+
+-- Integration with existing tbl_chatmessage:
+├── MessageType ('Text', 'File', 'Image')
+├── FileUrl (API endpoint: /api/File/{ChatFileId})
+├── FileName (original filename)
+└── FileSize (file size in bytes)
 
 -- Advantages:
 ✅ Transactional consistency
 ✅ Automatic backup with database
 ✅ Simple deployment (no file system dependencies)
 ✅ ACID compliance
-✅ No file path issues
+✅ Works with existing message structure
 ```
 
 ### Why Keep `tbl_chatfile` Table for Database Storage?
