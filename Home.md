@@ -312,35 +312,35 @@ sequenceDiagram
     
     Note over FE,DB: User Opens Chat Room (Fixed Message Loading Issue)
     
-    FE->>+CS: selectConversation(chatRoom)
+    FE->>CS: selectConversation(chatRoom)
     CS->>CS: Clear existing messages
     CS->>CS: resetMessagePagination(chatRoomId)
     
     Note over CS,CC: Fixed Sequence - Join First, Then Set Active
-    CS->>+CH: joinChatRoom(chatRoomId)
+    CS->>CH: joinChatRoom(chatRoomId)
     
     CH->>CH: Check if new room (currentActiveChatRoomId !== chatRoomId)
     
     alt Is new room
         CH->>CH: Clear currentChatMessages$
-        CH->>+API: loadChatMessages(chatRoomId)
-        API->>+DB: GET /api/Chat/rooms/{id}/messages
+        CH->>API: loadChatMessages(chatRoomId)
+        API->>DB: GET /api/Chat/rooms/{id}/messages
         Note right of DB: Query tbl_chatmessage<br/>with pagination & role-based read status
-        DB-->>-API: ChatMessagesResponse { messages[], totalMessages, pageInfo }
-        API-->>-CH: messages[]
+        DB->>API: ChatMessagesResponse { messages[], totalMessages, pageInfo }
+        API->>CH: messages[]
         CH->>CH: Set currentActiveChatRoomId = chatRoomId
-        CH-->>-CS: Messages loaded successfully
+        CH->>CS: Messages loaded successfully
     else Same room
-        CH-->>-CS: Keep existing messages
+        CH->>CS: Keep existing messages
     end
     
-    CS->>+CH: Invoke("JoinChatRoom", chatRoomId)
+    CS->>CH: Invoke("JoinChatRoom", chatRoomId)
     CH->>CH: AddToGroup("ChatRoom_{chatRoomId}")
-    CH->>+CC: Verify user connections cached
-    CC-->>-CH: Connections verified
-    CH-->>-CS: JoinedChatRoom confirmation
+    CH->>CC: Verify user connections cached
+    CC->>CH: Connections verified
+    CH->>CS: JoinedChatRoom confirmation
     
-    CS-->>-FE: Chat room ready with past messages
+    CS->>FE: Chat room ready with past messages
     
     Note over FE,DB: Past messages now load correctly<br/>Fixed the "empty chat history" issue
 ```
