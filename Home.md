@@ -207,6 +207,28 @@ Multi-device support: One user can have multiple active connections (phone, desk
 Instant message delivery: When sending a message to User 12345, we instantly know all their connection IDs
 No database queries: Eliminates the need to query tbl_usersession every time we send a message
 
+2. ConcurrentDictionary<string, ulong> _connectionToUser
+
+Purpose: Reverse lookup - maps each connection back to its user
+
+Structure:
+
+Key: string - SignalR ConnectionId (e.g., "conn_abc123")
+Value: ulong - User's AppUserId who owns that connection
+Example Data:
+_connectionToUser = {
+    ["conn_abc123"] => 12345,  // This connection belongs to User 12345
+    ["conn_def456"] => 12345,  // This connection also belongs to User 12345
+    ["conn_ghi789"] => 67890,  // This connection belongs to User 67890
+    ["conn_jkl012"] => 11111   // This connection belongs to User 11111
+}
+
+Role:
+
+Disconnect cleanup: When a connection drops, we instantly know which user it belonged to
+Session management: Quick cleanup of user's connection without database queries
+Efficient removal: O(1) lookup to find the user and remove the specific connection
+
 // Performance Impact: 8000x improvement (7-8 seconds → 0.4-0.8ms)
 ```
 
