@@ -15,13 +15,13 @@ This document outlines the implementation plan for adding file sharing capabilit
 - **Mobile Support**: Camera capture and gallery selection
 
 ### Technical Requirements
-- **Maximum File Size**: 10MB per file
+- **Maximum File Size**: 1MB per file (Database storage optimized)
 - **Supported Formats**: 
   - Images: .jpg, .jpeg, .png, .gif, .webp, .bmp
-  - Documents: .pdf, .doc, .docx, .txt, .rtf, .xls, .xlsx, .ppt, .pptx
-- **Storage**: Azure Blob Storage with CDN
-- **Security**: Virus scanning, access control, secure URLs
-- **Performance**: Thumbnail generation, lazy loading, compression
+  - Documents: .pdf, .doc, .docx, .txt, .rtf (small documents only)
+- **Storage**: SQL Server Database (Binary data)
+- **Security**: Access control, file type validation
+- **Performance**: Base64 encoding, thumbnail generation, caching
 
 ## 🏗️ Architecture Overview
 
@@ -33,14 +33,14 @@ This document outlines the implementation plan for adding file sharing capabilit
 └─────────────────────────────────────────────────────────────┘
 
 ┌─────────────────┐    ┌─────────────────┐    ┌─────────────────┐
-│   File Upload   │    │  Local File     │    │  File Delivery  │
-│   Controller    │───▶│   System        │───▶│   Controller    │
+│   File Upload   │    │   Database      │    │  File Delivery  │
+│   Controller    │───▶│   Storage       │───▶│   Controller    │
 └─────────────────┘    └─────────────────┘    └─────────────────┘
          │                       │                       │
          ▼                       ▼                       ▼
 ┌─────────────────┐    ┌─────────────────┐    ┌─────────────────┐
-│   Validation    │    │  File Metadata  │    │   Access        │
-│   & Security    │    │   (tbl_chatfile)│    │   Control       │
+│   Validation    │    │  Binary Data +  │    │   Access        │
+│   & Security    │    │   Metadata      │    │   Control       │
 └─────────────────┘    └─────────────────┘    └─────────────────┘
 ```
 
@@ -52,18 +52,20 @@ CREATE TABLE tbl_chatfile (
     ChatFileId bigint IDENTITY(1,1) PRIMARY KEY,
     ChatMessageId bigint NOT NULL,
     OriginalFileName nvarchar(255) NOT NULL,
-    StoredFileName nvarchar(255) NOT NULL, -- GUID-based filename for security
     FileSize bigint NOT NULL,
     FileType varchar(10) NOT NULL, -- 'Image' or 'Document'
     MimeType varchar(100) NOT NULL,
     FileExtension varchar(10) NOT NULL,
-    RelativeFilePath nvarchar(500) NOT NULL, -- Path relative to uploads folder
-    ThumbnailPath nvarchar(500), -- Path to thumbnail (for images)
+    FileData varbinary(max) NOT NULL, -- Binary file data (< 1MB)
+    ThumbnailData varbinary(max), -- Thumbnail binary data (for images)
     UploadedDate datetime2 DEFAULT GETUTCDATE(),
     IsActive bit DEFAULT 1,
     
     CONSTRAINT FK_ChatFile_ChatMessage 
-        FOREIGN KEY (ChatMessageId) REFERENCES tbl_chatmessage(ChatMessageId)
+        FOREIGN KEY (ChatMessageId) REFERENCES tbl_chatmessage(ChatMessageId),
+    
+    -- Ensure file size limit
+    CONSTRAINT CK_ChatFile_FileSize CHECK (FileSize <= 1048576) -- 1MB limit
 )
 
 -- Indexes for performance
@@ -133,58 +135,72 @@ public class FileMetadata
     public string FileType { get; set; } // 'Image' or 'Document'
     public string MimeType { get; set; }
     public string FileExtension { get; set; }
-    public string RelativeFilePath { get; set; }
-    public string FileUrl { get; set; } // Generated URL for downloads
-    public string ThumbnailUrl { get; set; }
+    public string FileUrl { get; set; } // API endpoint for file download
+    public string ThumbnailUrl { get; set; } // API endpoint for thumbnail
+    public bool HasThumbnail { get; set; }
 }
 ```
 
-#### 1.3 Local File Storage Service
+#### 1.3 Database File Storage Service
 ```csharp
 public interface IFileStorageService
 {
-    Task<string> SaveFileAsync(IFormFile file, ulong chatRoomId);
-    Task<Stream> GetFileStreamAsync(string relativePath);
-    Task<bool> DeleteFileAsync(string relativePath);
-    Task<string> GenerateThumbnailAsync(string imagePath);
-    string GetFileUrl(string relativePath);
+    Task<long> SaveFileAsync(IFormFile file, ulong chatMessageId);
+    Task<byte[]> GetFileDataAsync(long chatFileId);
+    Task<byte[]> GetThumbnailDataAsync(long chatFileId);
+    Task<bool> DeleteFileAsync(long chatFileId);
+    Task<byte[]> GenerateThumbnailAsync(byte[] imageData);
 }
 
-public class LocalFileStorageService : IFileStorageService
+public class DatabaseFileStorageService : IFileStorageService
 {
-    private readonly string _uploadsBasePath;
-    private readonly IConfiguration _configuration;
+    private readonly IChatRepository _chatRepository;
+    private readonly ILogger<DatabaseFileStorageService> _logger;
 
-    public LocalFileStorageService(IConfiguration configuration)
+    public DatabaseFileStorageService(
+        IChatRepository chatRepository, 
+        ILogger<DatabaseFileStorageService> logger)
     {
-        _configuration = configuration;
-        _uploadsBasePath = configuration["FileStorage:UploadsPath"] ?? "wwwroot/uploads";
-        EnsureDirectoryExists(_uploadsBasePath);
+        _chatRepository = chatRepository;
+        _logger = logger;
     }
 
-    public async Task<string> SaveFileAsync(IFormFile file, ulong chatRoomId)
+    public async Task<long> SaveFileAsync(IFormFile file, ulong chatMessageId)
     {
-        // Create structured folder: uploads/chatrooms/{chatRoomId}/{year}/{month}/
-        var now = DateTime.UtcNow;
-        var folderPath = Path.Combine(_uploadsBasePath, 
-            "chatrooms", 
-            chatRoomId.ToString(), 
-            now.Year.ToString(), 
-            now.Month.ToString("00"));
+        // Convert file to byte array
+        using var memoryStream = new MemoryStream();
+        await file.CopyToAsync(memoryStream);
+        var fileData = memoryStream.ToArray();
         
-        EnsureDirectoryExists(folderPath);
+        // Generate thumbnail for images
+        byte[] thumbnailData = null;
+        var fileType = GetFileType(file.ContentType);
+        if (fileType == "Image")
+        {
+            thumbnailData = await GenerateThumbnailAsync(fileData);
+        }
         
-        // Generate unique filename: {GUID}.{extension}
-        var extension = Path.GetExtension(file.FileName);
-        var storedFileName = $"{Guid.NewGuid()}{extension}";
-        var fullPath = Path.Combine(folderPath, storedFileName);
+        // Save to database
+        var chatFile = new ChatFile
+        {
+            ChatMessageId = chatMessageId,
+            OriginalFileName = file.FileName,
+            FileSize = file.Length,
+            FileType = fileType,
+            MimeType = file.ContentType,
+            FileExtension = Path.GetExtension(file.FileName),
+            FileData = fileData,
+            ThumbnailData = thumbnailData,
+            UploadedDate = DateTime.UtcNow,
+            IsActive = true
+        };
         
-        // Save file
-        using var stream = new FileStream(fullPath, FileMode.Create);
-        await file.CopyToAsync(stream);
-        
-        // Return relative path
-        return Path.GetRelativePath(_uploadsBasePath, fullPath);
+        return await _chatRepository.SaveChatFileAsync(chatFile);
+    }
+    
+    private string GetFileType(string mimeType)
+    {
+        return mimeType.StartsWith("image/") ? "Image" : "Document";
     }
 }
 ```
@@ -402,57 +418,71 @@ export class ConsultantMessagingComponent {
 }
 ```
 
-## � **Simplified File Storage Configuration**
+## � **Database Storage Configuration**
 
 ### appsettings.json Configuration
 ```json
 {
   "FileStorage": {
-    "UploadsPath": "wwwroot/uploads",
-    "MaxFileSize": 10485760,
+    "MaxFileSize": 1048576,
     "AllowedImageTypes": [".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp"],
-    "AllowedDocumentTypes": [".pdf", ".doc", ".docx", ".txt", ".rtf"],
+    "AllowedDocumentTypes": [".pdf", ".txt", ".rtf"],
     "ThumbnailSize": 200,
-    "BaseUrl": "https://yourdomain.com"
+    "BaseUrl": "https://yourdomain.com",
+    "EnableImageCompression": true,
+    "ImageCompressionQuality": 85
   }
 }
 ```
 
-### Folder Structure
-```
-wwwroot/
-└── uploads/
-    └── chatrooms/
-        ├── 1001/          # ChatRoomId
-        │   ├── 2025/      # Year
-        │   │   ├── 01/    # Month
-        │   │   │   ├── abc123.jpg
-        │   │   │   └── def456.pdf
-        │   │   └── 02/
-        │   └── thumbnails/
-        │       └── abc123_thumb.jpg
-        └── 1002/
-```
-
-### Why Keep `tbl_chatfile` Table?
-
-**Benefits of Separate File Table:**
-1. **Clean Separation**: Message text vs file metadata
-2. **Performance**: Don't load file data when displaying message list
-3. **Scalability**: Can support multiple files per message later
-4. **Indexing**: Efficient file-specific queries
-5. **Audit Trail**: Track file operations independently
-6. **Storage Flexibility**: Easy to move files between storage systems
-
-**Alternative (NOT Recommended):**
+### Database Storage Benefits
 ```sql
--- Adding directly to tbl_chatmessage would bloat the table
-ALTER TABLE tbl_chatmessage ADD
-    FileName nvarchar(255),
-    FileSize bigint,
-    FilePath nvarchar(500),
-    -- This approach doesn't scale well
+-- Files stored directly in database
+tbl_chatfile:
+├── FileData (varbinary(max))     -- Original file binary data
+├── ThumbnailData (varbinary(max)) -- Thumbnail binary data
+├── Metadata (filename, size, type)
+└── Relationships (ChatMessageId)
+
+-- Advantages:
+✅ Transactional consistency
+✅ Automatic backup with database
+✅ Simple deployment (no file system dependencies)
+✅ ACID compliance
+✅ No file path issues
 ```
+
+### Why Keep `tbl_chatfile` Table for Database Storage?
+
+**Critical Benefits for Database Storage:**
+1. **Performance Isolation**: Keep large binary data separate from frequently queried message text
+2. **Query Optimization**: Load metadata without binary data for message lists
+3. **Memory Management**: Prevent loading large varbinary data unnecessarily
+4. **Indexing Efficiency**: Smaller message table = faster queries
+5. **Storage Management**: Easy to identify and manage large binary data
+6. **Backup Optimization**: Can backup file data separately if needed
+
+**Database Storage Approach:**
+```sql
+-- GOOD: Separate file data (recommended)
+SELECT MessageId, MessageContent, HasAttachment 
+FROM tbl_chatmessage 
+WHERE ChatRoomId = @roomId; -- Fast query, no binary data
+
+-- Load file data only when needed
+SELECT FileData, ThumbnailData 
+FROM tbl_chatfile 
+WHERE ChatFileId = @fileId; -- On-demand file access
+
+-- BAD: Storing in message table would cause:
+-- Slower message queries, memory bloat, index fragmentation
+```
+
+**Database Size Management:**
+- **1MB limit per file** keeps database size manageable
+- **Automatic cleanup** of inactive files
+- **Compression** on varbinary columns
+- **Monitoring** of database growth
 
 ## �🔒 Security Implementation
 
@@ -461,25 +491,51 @@ ALTER TABLE tbl_chatmessage ADD
 public class FileValidationService
 {
     private readonly string[] _allowedImageTypes = { ".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp" };
-    private readonly string[] _allowedDocumentTypes = { ".pdf", ".doc", ".docx", ".txt", ".rtf", ".xls", ".xlsx", ".ppt", ".pptx" };
-    private const long MaxFileSize = 10 * 1024 * 1024; // 10MB
+    private readonly string[] _allowedDocumentTypes = { ".pdf", ".txt", ".rtf" }; // Limited for database storage
+    private const long MaxFileSize = 1 * 1024 * 1024; // 1MB for database storage
 
     public ValidationResult ValidateFile(IFormFile file)
     {
-        // Check file size
+        // Check file size (strict 1MB limit for database storage)
         if (file.Length > MaxFileSize)
-            return ValidationResult.Error("File size exceeds 10MB limit");
+            return ValidationResult.Error("File size exceeds 1MB limit");
+            
+        if (file.Length == 0)
+            return ValidationResult.Error("File is empty");
 
         // Check file extension
         var extension = Path.GetExtension(file.FileName).ToLowerInvariant();
         if (!_allowedImageTypes.Contains(extension) && !_allowedDocumentTypes.Contains(extension))
             return ValidationResult.Error("File type not supported");
 
-        // Check MIME type
+        // Check MIME type matches extension
         if (!IsValidMimeType(file.ContentType, extension))
             return ValidationResult.Error("Invalid file format");
+            
+        // Additional security: Check file headers (magic numbers)
+        if (!IsValidFileHeader(file))
+            return ValidationResult.Error("File appears to be corrupted or malicious");
 
         return ValidationResult.Success();
+    }
+    
+    private bool IsValidFileHeader(IFormFile file)
+    {
+        // Check magic numbers to prevent file type spoofing
+        using var stream = file.OpenReadStream();
+        var buffer = new byte[8];
+        stream.Read(buffer, 0, 8);
+        stream.Position = 0;
+        
+        var extension = Path.GetExtension(file.FileName).ToLowerInvariant();
+        return extension switch
+        {
+            ".jpg" or ".jpeg" => buffer[0] == 0xFF && buffer[1] == 0xD8,
+            ".png" => buffer[0] == 0x89 && buffer[1] == 0x50 && buffer[2] == 0x4E && buffer[3] == 0x47,
+            ".gif" => (buffer[0] == 0x47 && buffer[1] == 0x49 && buffer[2] == 0x46),
+            ".pdf" => buffer[0] == 0x25 && buffer[1] == 0x50 && buffer[2] == 0x44 && buffer[3] == 0x46,
+            _ => true // Allow other types to pass basic validation
+        };
     }
 }
 ```
@@ -526,16 +582,28 @@ export class CameraService {
 
 ## 🚀 Performance Optimizations
 
-### Image Optimization
-- **Thumbnail Generation**: Automatic 200x200px thumbnails for images
-- **Image Compression**: Reduce file size while maintaining quality
-- **Lazy Loading**: Load images only when visible in chat
-- **CDN Integration**: Serve files from Azure CDN for faster delivery
+### Database Storage Optimizations
+- **Thumbnail Generation**: Automatic 200x200px thumbnails stored as binary data
+- **Image Compression**: Compress images before storing in database
+- **Base64 Caching**: Cache Base64 encoded images on client side
+- **Lazy Loading**: Load file data only when requested
+- **Separate Queries**: Fetch metadata first, file data on demand
 
 ### Caching Strategy
-- **Browser Caching**: Cache thumbnails and small files locally
-- **Service Worker**: Offline file access for recently viewed files
-- **Memory Management**: Lazy unload of file previews in long chat histories
+```csharp
+// Metadata-first approach
+var messages = await GetChatMessagesAsync(roomId); // No file data
+var fileMetadata = messages.Where(m => m.HasAttachment).Select(m => m.FileMetadata);
+
+// Load file data only when needed
+var fileData = await GetFileDataAsync(fileId); // On-demand loading
+```
+
+### Database Performance
+- **Separate File Queries**: Don't load binary data in message lists
+- **Indexed Lookups**: Fast file retrieval by ChatFileId
+- **Compression**: Use SQL Server compression on varbinary columns
+- **Connection Pooling**: Efficient database connections
 
 ## 📊 Monitoring & Analytics
 
@@ -624,15 +692,17 @@ _logger.LogInformation("File upload completed: {FileId} in {Duration}ms",
 
 ## 🎯 Success Criteria
 
-- ✅ Users can upload images and documents up to 10MB
-- ✅ Files are securely stored and access-controlled
+- ✅ Users can upload images and documents up to 1MB
+- ✅ Files are securely stored in database with access control
 - ✅ Real-time notifications work for file messages
-- ✅ Upload time < 5 seconds for files under 5MB
-- ✅ Thumbnail generation < 2 seconds for images
+- ✅ Upload time < 3 seconds for files under 1MB
+- ✅ Thumbnail generation < 1 second for images
 - ✅ 99.9% file upload success rate
 - ✅ Zero security vulnerabilities in file handling
-- ✅ Mobile camera integration works seamlessly
+- ✅ Database size remains manageable (< 100MB growth per month)
+- ✅ Message list queries remain fast (< 200ms)
 - ✅ File sharing works in both consultant and client interfaces
+- ✅ Transactional consistency maintained across message/file operations
 
 ---
 
