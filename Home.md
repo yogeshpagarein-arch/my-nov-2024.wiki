@@ -186,6 +186,27 @@ sequenceDiagram
 ConcurrentDictionary<ulong, ConcurrentBag<string>> _userConnections;
 ConcurrentDictionary<string, ulong> _connectionToUser;
 
+Role of the In-Memory Cache Structure
+1. ConcurrentDictionary<ulong, ConcurrentBag<string>> _userConnections
+Purpose: Maps each user to their active SignalR connections
+
+Structure:
+
+Key: ulong - User's AppUserId (e.g., 12345)
+Value: [ConcurrentBag<string>] - Collection of SignalR ConnectionIds for that user
+
+
+_userConnections = {
+    [12345] => ["conn_abc123", "conn_def456"],  // User has 2 devices connected
+    [67890] => ["conn_ghi789"],                 // User has 1 device connected
+    [11111] => ["conn_jkl012", "conn_mno345", "conn_pqr678"] // User has 3 devices
+}
+Role:
+
+Multi-device support: One user can have multiple active connections (phone, desktop, tablet)
+Instant message delivery: When sending a message to User 12345, we instantly know all their connection IDs
+No database queries: Eliminates the need to query tbl_usersession every time we send a message
+
 // Performance Impact: 8000x improvement (7-8 seconds → 0.4-0.8ms)
 ```
 
