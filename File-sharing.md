@@ -49,8 +49,8 @@ This document outlines the implementation plan for adding file sharing capabilit
 #### New Table: `tbl_chatfile`
 ```sql
 CREATE TABLE tbl_chatfile (
-    ChatFileId bigint AUTO_INCREMENT PRIMARY KEY,
-    ChatMessageId bigint NOT NULL,
+    ChatFileId bigint unsigned AUTO_INCREMENT PRIMARY KEY,
+    ChatMessageId bigint unsigned NOT NULL,
     OriginalFileName varchar(255) NOT NULL,
     FileSize bigint NOT NULL,
     FileType varchar(10) NOT NULL, -- 'Image' or 'Document'
