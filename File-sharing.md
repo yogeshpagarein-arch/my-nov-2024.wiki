@@ -33,14 +33,14 @@ This document outlines the implementation plan for adding file sharing capabilit
 └─────────────────────────────────────────────────────────────┘
 
 ┌─────────────────┐    ┌─────────────────┐    ┌─────────────────┐
-│   File Upload   │    │  File Storage   │    │  File Delivery  │
-│   Controller    │───▶│   (Azure Blob)  │───▶│    (CDN)        │
+│   File Upload   │    │  Local File     │    │  File Delivery  │
+│   Controller    │───▶│   System        │───▶│   Controller    │
 └─────────────────┘    └─────────────────┘    └─────────────────┘
          │                       │                       │
          ▼                       ▼                       ▼
 ┌─────────────────┐    ┌─────────────────┐    ┌─────────────────┐
-│   Validation    │    │   Metadata      │    │   Access        │
-│   & Security    │    │   Database      │    │   Control       │
+│   Validation    │    │  File Metadata  │    │   Access        │
+│   & Security    │    │   (tbl_chatfile)│    │   Control       │
 └─────────────────┘    └─────────────────┘    └─────────────────┘
 ```
 
@@ -52,21 +52,24 @@ CREATE TABLE tbl_chatfile (
     ChatFileId bigint IDENTITY(1,1) PRIMARY KEY,
     ChatMessageId bigint NOT NULL,
     OriginalFileName nvarchar(255) NOT NULL,
-    StoredFileName nvarchar(255) NOT NULL,
+    StoredFileName nvarchar(255) NOT NULL, -- GUID-based filename for security
     FileSize bigint NOT NULL,
     FileType varchar(10) NOT NULL, -- 'Image' or 'Document'
     MimeType varchar(100) NOT NULL,
     FileExtension varchar(10) NOT NULL,
-    BlobUrl nvarchar(1000) NOT NULL,
-    ThumbnailUrl nvarchar(1000),
+    RelativeFilePath nvarchar(500) NOT NULL, -- Path relative to uploads folder
+    ThumbnailPath nvarchar(500), -- Path to thumbnail (for images)
     UploadedDate datetime2 DEFAULT GETUTCDATE(),
     IsActive bit DEFAULT 1,
-    VirusScanStatus varchar(20) DEFAULT 'Pending', -- Pending, Clean, Infected
-    VirusScanDate datetime2,
     
     CONSTRAINT FK_ChatFile_ChatMessage 
         FOREIGN KEY (ChatMessageId) REFERENCES tbl_chatmessage(ChatMessageId)
 )
+
+-- Indexes for performance
+CREATE INDEX IX_ChatFile_ChatMessageId ON tbl_chatfile(ChatMessageId);
+CREATE INDEX IX_ChatFile_FileType ON tbl_chatfile(FileType);
+CREATE INDEX IX_ChatFile_UploadedDate ON tbl_chatfile(UploadedDate);
 ```
 
 #### Updated Table: `tbl_chatmessage`
@@ -124,24 +127,65 @@ public class FileUploadResponse
 
 public class FileMetadata
 {
-    public string FileId { get; set; }
+    public long ChatFileId { get; set; }
     public string OriginalFileName { get; set; }
     public long FileSize { get; set; }
-    public string FileType { get; set; }
+    public string FileType { get; set; } // 'Image' or 'Document'
     public string MimeType { get; set; }
-    public string FileUrl { get; set; }
+    public string FileExtension { get; set; }
+    public string RelativeFilePath { get; set; }
+    public string FileUrl { get; set; } // Generated URL for downloads
     public string ThumbnailUrl { get; set; }
 }
 ```
 
-#### 1.3 Azure Blob Storage Service
+#### 1.3 Local File Storage Service
 ```csharp
-public interface IBlobStorageService
+public interface IFileStorageService
 {
-    Task<string> UploadFileAsync(IFormFile file, string containerName);
-    Task<Stream> DownloadFileAsync(string fileName, string containerName);
-    Task<bool> DeleteFileAsync(string fileName, string containerName);
-    Task<string> GenerateThumbnailAsync(string imageUrl);
+    Task<string> SaveFileAsync(IFormFile file, ulong chatRoomId);
+    Task<Stream> GetFileStreamAsync(string relativePath);
+    Task<bool> DeleteFileAsync(string relativePath);
+    Task<string> GenerateThumbnailAsync(string imagePath);
+    string GetFileUrl(string relativePath);
+}
+
+public class LocalFileStorageService : IFileStorageService
+{
+    private readonly string _uploadsBasePath;
+    private readonly IConfiguration _configuration;
+
+    public LocalFileStorageService(IConfiguration configuration)
+    {
+        _configuration = configuration;
+        _uploadsBasePath = configuration["FileStorage:UploadsPath"] ?? "wwwroot/uploads";
+        EnsureDirectoryExists(_uploadsBasePath);
+    }
+
+    public async Task<string> SaveFileAsync(IFormFile file, ulong chatRoomId)
+    {
+        // Create structured folder: uploads/chatrooms/{chatRoomId}/{year}/{month}/
+        var now = DateTime.UtcNow;
+        var folderPath = Path.Combine(_uploadsBasePath, 
+            "chatrooms", 
+            chatRoomId.ToString(), 
+            now.Year.ToString(), 
+            now.Month.ToString("00"));
+        
+        EnsureDirectoryExists(folderPath);
+        
+        // Generate unique filename: {GUID}.{extension}
+        var extension = Path.GetExtension(file.FileName);
+        var storedFileName = $"{Guid.NewGuid()}{extension}";
+        var fullPath = Path.Combine(folderPath, storedFileName);
+        
+        // Save file
+        using var stream = new FileStream(fullPath, FileMode.Create);
+        await file.CopyToAsync(stream);
+        
+        // Return relative path
+        return Path.GetRelativePath(_uploadsBasePath, fullPath);
+    }
 }
 ```
 
@@ -358,7 +402,59 @@ export class ConsultantMessagingComponent {
 }
 ```
 
-## 🔒 Security Implementation
+## � **Simplified File Storage Configuration**
+
+### appsettings.json Configuration
+```json
+{
+  "FileStorage": {
+    "UploadsPath": "wwwroot/uploads",
+    "MaxFileSize": 10485760,
+    "AllowedImageTypes": [".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp"],
+    "AllowedDocumentTypes": [".pdf", ".doc", ".docx", ".txt", ".rtf"],
+    "ThumbnailSize": 200,
+    "BaseUrl": "https://yourdomain.com"
+  }
+}
+```
+
+### Folder Structure
+```
+wwwroot/
+└── uploads/
+    └── chatrooms/
+        ├── 1001/          # ChatRoomId
+        │   ├── 2025/      # Year
+        │   │   ├── 01/    # Month
+        │   │   │   ├── abc123.jpg
+        │   │   │   └── def456.pdf
+        │   │   └── 02/
+        │   └── thumbnails/
+        │       └── abc123_thumb.jpg
+        └── 1002/
+```
+
+### Why Keep `tbl_chatfile` Table?
+
+**Benefits of Separate File Table:**
+1. **Clean Separation**: Message text vs file metadata
+2. **Performance**: Don't load file data when displaying message list
+3. **Scalability**: Can support multiple files per message later
+4. **Indexing**: Efficient file-specific queries
+5. **Audit Trail**: Track file operations independently
+6. **Storage Flexibility**: Easy to move files between storage systems
+
+**Alternative (NOT Recommended):**
+```sql
+-- Adding directly to tbl_chatmessage would bloat the table
+ALTER TABLE tbl_chatmessage ADD
+    FileName nvarchar(255),
+    FileSize bigint,
+    FilePath nvarchar(500),
+    -- This approach doesn't scale well
+```
+
+## �🔒 Security Implementation
 
 ### File Validation
 ```csharp
