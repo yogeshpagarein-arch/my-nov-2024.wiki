@@ -243,6 +243,21 @@ ConcurrentDictionary<ulong, HashSet<ulong>> _roomParticipants;
 // Active session tracking
 ConcurrentDictionary<ulong, List<UserSession>> _activeSessions;
 ```
+Server Startup:
+├─ 00:00 → Cache is EMPTY
+├─ 00:01 → WarmupService runs → Cache populated from DB
+├─ 00:02 → Cache now has ALL existing connections
+└─ Ready for instant messaging! ⚡
+
+User Connects:
+├─ 10:30 → User connects to SignalR
+├─ 10:30 → Store in DB + Cache simultaneously  
+└─ 10:30 → Cache immediately ready for this user
+
+Message Send:
+├─ 11:45 → Try cache first (ALWAYS)
+├─ 11:45 → Cache HIT → Use cached connections ⚡
+└─ 11:45 → Message delivered in <100ms
 
 ---
 
