@@ -23,3 +23,31 @@ Click "Generate new private key" button (at the bottom)
 Confirm in the popup dialog
 
 Save the JSON file - It will download automatically (keep it safe!)
+
+Alternative Method (if you don't see "Generate new private key"):
+Go to Google Cloud Console: [https://console.cloud.google.com](vscode-file://vscode-app/c:/Users/yogesh.pagare/AppData/Local/Programs/Microsoft%20VS%20Code/resources/app/out/vs/code/electron-browser/workbench/workbench.html)
+
+Select your Firebase project from dropdown
+
+Go to "IAM & Admin" → "Service Accounts"
+
+Find the service account (usually firebase-adminsdk-xxxxx@yourproject.iam.gserviceaccount.com)
+
+Click the 3 dots (⋮) on the right → "Manage keys"
+
+Click "Add Key" → "Create new key"
+
+Select "JSON" → Click "Create"
+
+JSON file downloads automatically
+The JSON file will look like this:
+
+{
+  "type": "service_account",
+  "project_id": "your-project-id",
+  "private_key_id": "...",
+  "private_key": "-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n",
+  "client_email": "firebase-adminsdk-xxxxx@your-project.iam.gserviceaccount.com",
+  ...
+}
+
