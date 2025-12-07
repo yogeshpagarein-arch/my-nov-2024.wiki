@@ -1062,6 +1062,334 @@ catch (PaymentException ex)
 
 ---
 
+## **📊 FLOW DIAGRAMS & SEQUENCE**
+
+### **🔄 Overall Payment Flow Diagram**
+
+```mermaid
+flowchart TD
+    A[User views Consultant Schedule] --> B[Select Time Slots]
+    B --> C[Click 'Add to Cart']
+    C --> D[Cart Service - Add Item]
+    D --> E[Navigate to Cart Page]
+    E --> F[Review Cart Items]
+    F --> G[Click 'Proceed to Payment']
+    G --> H[Navigate to Payment Page]
+    H --> I[Create Razorpay Order API Call]
+    I --> J[Open Razorpay Checkout]
+    J --> K{Payment Success?}
+    K -->|Yes| L[Payment Response Received]
+    K -->|No| M[Payment Failed Page]
+    L --> N[Verify Payment + Book Slots API]
+    N --> O{Verification Success?}
+    O -->|Yes| P[Clear Cart]
+    P --> Q[Navigate to Success Page]
+    O -->|No| R[Navigate to Failed Page]
+    M --> S[Back to Cart/Try Again]
+    R --> S
+```
+
+### **🔗 Detailed Sequence Diagram**
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant CS as CardSchedule Component
+    participant Cart as Cart Service
+    participant CC as Cart Component
+    participant PC as Payment Component
+    participant PS as Payment Service
+    participant RS as Razorpay Service
+    participant API as PaymentTransaction API
+    participant RZP as Razorpay Gateway
+    participant BSF as BookSlot Facade
+    participant DB as Database
+
+    Note over U,DB: Phase 1: Slot Selection & Cart
+    U->>CS: Select available slot
+    CS->>Cart: addToCart(slot, consultantName)
+    Cart->>Cart: Save to localStorage
+    Cart-->>CS: Success notification
+    
+    Note over U,DB: Phase 2: Cart Review
+    U->>CC: Navigate to /cart
+    CC->>Cart: cartItems$ subscription
+    Cart-->>CC: Return cart items
+    CC-->>U: Display cart summary
+    U->>CC: Click "Proceed to Payment"
+    
+    Note over U,DB: Phase 3: Payment Initialization
+    U->>PC: Navigate to /payment
+    PC->>Cart: Get cart items
+    Cart-->>PC: Return items
+    U->>PC: Click "Pay Now"
+    
+    PC->>PS: createRazorpayOrder(orderRequest)
+    PS->>API: POST /CreateOrder
+    API->>API: Validate slot availability
+    API->>RZP: Create Razorpay order
+    RZP-->>API: Return order details
+    API-->>PS: Order response
+    PS-->>PC: Order details
+    
+    Note over U,DB: Phase 4: Razorpay Checkout
+    PC->>RS: openCheckout(razorpayOptions)
+    RS->>RS: Load Razorpay script
+    RS->>RZP: Open payment modal
+    U->>RZP: Enter payment details
+    RZP->>RZP: Process payment
+    
+    alt Payment Success
+        RZP-->>RS: Payment success response
+        RS-->>PC: Payment response
+        
+        Note over U,DB: Phase 5: Payment Verification & Booking
+        PC->>PS: verifyPaymentAndBookSlots(verificationRequest)
+        PS->>API: POST /VerifyPayment
+        
+        API->>API: Verify signature
+        API->>RZP: Fetch payment details
+        RZP-->>API: Payment details
+        
+        loop For each slot
+            API->>DB: Insert PaymentTransaction
+            DB-->>API: Transaction ID
+        end
+        
+        API->>BSF: BookAsync(bookSlotRequest)
+        BSF->>DB: Insert BookSlot records
+        DB-->>BSF: Booking confirmation
+        BSF-->>API: Booking results
+        
+        API-->>PS: Success response
+        PS-->>PC: Success
+        
+        PC->>Cart: clearCart()
+        Cart->>Cart: Clear localStorage
+        PC->>U: Navigate to /payment/success
+        
+    else Payment Failed
+        RZP-->>RS: Payment error
+        RS-->>PC: Payment error
+        PC->>U: Navigate to /payment/failed
+    end
+
+    Note over U,DB: Phase 6: Completion
+    alt Success Path
+        U->>U: View success page
+        U->>U: Navigate to dashboard/bookings
+    else Failure Path
+        U->>U: View failure page
+        U->>U: Navigate back to cart/retry
+    end
+```
+
+### **🏗️ System Architecture Diagram**
+
+```mermaid
+graph TB
+    subgraph "Frontend (Angular)"
+        CS[CardSchedule Component]
+        CartS[Cart Service]
+        CartC[Cart Component]
+        PC[Payment Component]
+        PS[Payment Service]
+        RS[Razorpay Service]
+        PSC[PaymentSuccess Component]
+        PFC[PaymentFailed Component]
+    end
+    
+    subgraph "Backend (ASP.NET Core)"
+        PTC[PaymentTransaction Controller]
+        PTF[PaymentTransaction Facade]
+        BSC[BookSlot Controller]
+        BSF[BookSlot Facade]
+        SIF[SlotInstance Facade]
+    end
+    
+    subgraph "External Services"
+        RZP[Razorpay Gateway]
+    end
+    
+    subgraph "Database"
+        PTT[(PaymentTransaction Table)]
+        BST[(BookSlot Table)]
+        SIT[(SlotInstance Table)]
+    end
+    
+    subgraph "Storage"
+        LS[LocalStorage]
+    end
+    
+    CS --> CartS
+    CartS --> LS
+    CartS --> CartC
+    CartC --> PC
+    PC --> PS
+    PC --> RS
+    
+    PS --> PTC
+    RS --> RZP
+    
+    PTC --> PTF
+    PTC --> BSF
+    PTC --> SIF
+    PTC --> RZP
+    
+    PTF --> PTT
+    BSF --> BST
+    SIF --> SIT
+    
+    PC --> PSC
+    PC --> PFC
+```
+
+### **🔄 State Flow Diagram**
+
+```mermaid
+stateDiagram-v2
+    [*] --> BrowsingSlots
+    BrowsingSlots --> SlotSelected: Select slot
+    SlotSelected --> CartUpdated: Add to cart
+    CartUpdated --> BrowsingSlots: Continue browsing
+    CartUpdated --> ReviewingCart: Go to cart
+    
+    ReviewingCart --> CartUpdated: Remove/modify items
+    ReviewingCart --> InitiatingPayment: Proceed to payment
+    ReviewingCart --> [*]: Abandon cart
+    
+    InitiatingPayment --> CreatingOrder: Create Razorpay order
+    CreatingOrder --> PaymentPending: Open checkout
+    CreatingOrder --> PaymentFailed: Order creation failed
+    
+    PaymentPending --> ProcessingPayment: User submits payment
+    PaymentPending --> PaymentCancelled: User cancels
+    
+    ProcessingPayment --> VerifyingPayment: Payment success from Razorpay
+    ProcessingPayment --> PaymentFailed: Payment failed
+    
+    VerifyingPayment --> BookingSlots: Signature verified
+    VerifyingPayment --> PaymentFailed: Verification failed
+    
+    BookingSlots --> PaymentComplete: Slots booked successfully
+    BookingSlots --> PaymentFailed: Booking failed
+    
+    PaymentComplete --> [*]: Success page
+    PaymentFailed --> ReviewingCart: Retry
+    PaymentFailed --> [*]: Give up
+    PaymentCancelled --> ReviewingCart: Back to cart
+```
+
+### **🔐 Security Flow Diagram**
+
+```mermaid
+sequenceDiagram
+    participant F as Frontend
+    participant API as Backend API
+    participant RZP as Razorpay
+    
+    Note over F,RZP: Order Creation (Secure)
+    F->>API: CreateOrder request
+    API->>API: Validate slots availability
+    API->>RZP: Create order with server keys
+    RZP-->>API: Order ID + details
+    API-->>F: Order details (no sensitive data)
+    
+    Note over F,RZP: Payment Processing (Secure)
+    F->>RZP: Open checkout with public key only
+    Note over RZP: User enters payment details directly to Razorpay
+    RZP->>RZP: Process payment securely
+    RZP-->>F: Payment response (payment_id, order_id, signature)
+    
+    Note over F,RZP: Verification (Most Critical)
+    F->>API: Send payment response for verification
+    API->>API: Verify signature using server secret key
+    API->>RZP: Fetch payment details to double-check
+    RZP-->>API: Confirmed payment details
+    API->>API: Save payment transaction
+    API->>API: Book slots (internal call)
+    API-->>F: Success/failure response
+    
+    Note over F,RZP: No sensitive data ever touches frontend
+```
+
+### **🎯 Component Interaction Flow**
+
+```mermaid
+graph LR
+    subgraph "Cart Flow"
+        A[CardSchedule] -->|addToCart| B[CartService]
+        B -->|localStorage| C[CartComponent]
+        C -->|navigate| D[PaymentComponent]
+    end
+    
+    subgraph "Payment Flow"
+        D -->|createOrder| E[PaymentService]
+        E -->|HTTP| F[PaymentAPI]
+        F -->|response| E
+        E -->|orderDetails| D
+        D -->|checkout| G[RazorpayService]
+        G -->|modal| H[Razorpay]
+    end
+    
+    subgraph "Verification Flow"
+        H -->|success| G
+        G -->|response| D
+        D -->|verify| E
+        E -->|HTTP| F
+        F -->|bookSlots| I[BookSlotFacade]
+        I -->|success| F
+        F -->|response| E
+        E -->|result| D
+        D -->|navigate| J[SuccessComponent]
+    end
+```
+
+### **📱 Mobile-Responsive Flow**
+
+```mermaid
+flowchart TD
+    A[Mobile User] --> B[Touch Slot Selection]
+    B --> C[Swipe to Add to Cart]
+    C --> D[Bottom Sheet Cart Summary]
+    D --> E[Slide Up Payment Form]
+    E --> F[Razorpay Mobile Checkout]
+    F --> G[OTP/Biometric Verification]
+    G --> H[Success Animation]
+    H --> I[Share/Save Receipt]
+```
+
+### **⚡ Error Handling Flow**
+
+```mermaid
+flowchart TD
+    A[Payment Process] --> B{Network Available?}
+    B -->|No| C[Offline Mode - Save to Queue]
+    B -->|Yes| D[Continue Payment]
+    
+    D --> E{Razorpay Available?}
+    E -->|No| F[Show Maintenance Message]
+    E -->|Yes| G[Open Checkout]
+    
+    G --> H{Payment Success?}
+    H -->|No| I[Show Error + Retry Options]
+    H -->|Yes| J[Verify Payment]
+    
+    J --> K{Verification Success?}
+    K -->|No| L[Auto Retry 3 Times]
+    K -->|Yes| M[Book Slots]
+    
+    M --> N{Booking Success?}
+    N -->|No| O[Initiate Refund Process]
+    N -->|Yes| P[Success Flow]
+    
+    L --> Q{Retry Limit Reached?}
+    Q -->|No| J
+    Q -->|Yes| R[Manual Resolution Required]
+```
+
+---
+
 **READY TO START IMPLEMENTATION?**
 
 **Recommended Starting Point: Phase 1 - Foundation (Payment Models & Services)**
