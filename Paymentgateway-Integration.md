@@ -728,17 +728,16 @@ public async Task<ActionResult<RazorpayOrderResponse>> CreateOrderAsync([FromBod
 {
     try
     {
-        // Validate slot availability before creating order
-        foreach (var slotId in request.SlotInstanceIds)
-        {
-            var slotAvailable = await _slotInstanceFacade.CheckAvailabilityAsync(slotId);
-            if (!slotAvailable)
-            {
-                return BadRequest($"Slot {slotId} is no longer available");
-            }
-        }
+        // ⚠️ OPTIONAL: Slot availability validation 
+        // Pros: Prevents payment for unavailable slots
+        // Cons: Race condition between check and actual booking
+        // Decision: Skip here, validate in VerifyPayment for atomic booking
         
-        // Create Razorpay order
+        // ✅ Alternative approach: Just create the order, validate during booking
+        // If slots become unavailable between order creation and payment,
+        // the atomic VerifyPayment will catch it and can initiate refund
+        
+        // Create Razorpay order directly
         var client = new RazorpayClient(_config.RazorpayKey, _config.RazorpaySecret);
         
         Dictionary<string, object> options = new Dictionary<string, object>();
@@ -935,6 +934,79 @@ public class PaymentTransactionController : ControllerBase
     }
 }
 ```
+
+### **🤔 CreateOrder Slot Validation - To Check or Not To Check?**
+
+**Your Question is Valid!** Here's the analysis:
+
+#### **❌ Why Skip Validation in CreateOrder:**
+1. **Race Condition Risk**: 
+   ```
+   Time 1: CreateOrder validates ✅ Slot available
+   Time 2: Another user books the slot
+   Time 3: User completes payment 
+   Time 4: VerifyPayment fails ❌ Slot now taken
+   ```
+
+2. **Double Validation**: 
+   - CreateOrder checks availability
+   - VerifyPayment checks again (atomic booking)
+   - Redundant work
+
+3. **False Security**: 
+   - Validation at order creation doesn't guarantee availability at payment completion
+   - Only the **atomic booking** in VerifyPayment matters
+
+#### **✅ Why Validation Could Be Useful:**
+1. **Better UX**: Fails fast if slot definitely unavailable
+2. **Prevents Unnecessary Payments**: User doesn't pay for impossible booking
+3. **Reduces Refund Complexity**: Fewer successful payments that need refunding
+
+#### **🎯 Recommended Approach:**
+
+```csharp
+// OPTION 1: Skip validation in CreateOrder (Simpler)
+[Route("CreateOrder")]
+public async Task<ActionResult> CreateOrderAsync([FromBody] RazorpayOrderRequest request)
+{
+    // Just create Razorpay order
+    // Let VerifyPayment handle all validation atomically
+}
+
+// OPTION 2: Soft validation with warning (Balanced)
+[Route("CreateOrder")] 
+public async Task<ActionResult> CreateOrderAsync([FromBody] RazorpayOrderRequest request)
+{
+    var unavailableSlots = new List<ulong>();
+    foreach (var slotId in request.SlotInstanceIds)
+    {
+        var available = await _slotInstanceFacade.CheckAvailabilityAsync(slotId);
+        if (!available) unavailableSlots.Add(slotId);
+    }
+    
+    if (unavailableSlots.Any())
+    {
+        return BadRequest($"Slots {string.Join(",", unavailableSlots)} may no longer be available. Please refresh and try again.");
+    }
+    
+    // Create order...
+}
+```
+
+#### **💡 Best Practice Decision:**
+
+**Skip validation in CreateOrder** because:
+- ✅ Simpler code
+- ✅ No false sense of security  
+- ✅ Race condition between check and booking eliminated
+- ✅ Single source of truth (VerifyPayment)
+- ✅ Atomic transaction handles all edge cases
+
+**The real validation happens in VerifyPayment where we can:**
+- Check availability atomically
+- Book immediately if available
+- Initiate refund if not available
+- Maintain data consistency
 
 ---
 
