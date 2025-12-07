@@ -156,6 +156,25 @@ export interface PaymentTransaction {
   netAmount: number;
   isRefunded: boolean;
 }
+
+export interface PaymentVerificationResponse {
+  isSuccess: boolean;
+  paymentId: string;
+  paymentTransactionIds: number[];
+  bookedSlots: BookSlotResponse[];
+  message: string;
+  errorCode?: string;
+}
+
+export interface BookSlotResponse {
+  bookSlotId: number;
+  slotInstanceId: number;
+  clientAppUserId: number;
+  consultantAppUserId: number;
+  bookingDate: Date;
+  isConfirmed: boolean;
+  notes?: string;
+}
 ```
 
 ### **🛒 Step 4B: Cart Service Implementation (Day 1-2)**
@@ -261,9 +280,9 @@ export class PaymentService {
     return this.http.post<RazorpayOrderResponse>(`${this.apiUrl}/CreateOrder`, request);
   }
   
-  verifyPaymentAndBookSlots(verification: PaymentVerificationRequest): Observable<any> {
+  verifyPaymentAndBookSlots(verification: PaymentVerificationRequest): Observable<PaymentVerificationResponse> {
     // ✅ Single API call that handles payment verification + slot booking
-    return this.http.post(`${this.apiUrl}/VerifyPayment`, verification);
+    return this.http.post<PaymentVerificationResponse>(`${this.apiUrl}/VerifyPayment`, verification);
   }
   
   savePaymentTransaction(transaction: PaymentTransaction): Observable<PaymentTransaction> {
