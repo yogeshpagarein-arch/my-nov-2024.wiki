@@ -35,11 +35,11 @@ A revolutionary digital consultation platform with two distinct offerings:
 - **Auth0 Security** - Enterprise-grade authentication
 - **Booking/Scheduling** - Advanced calendar integration
 - **Chat Integration** - Real-time messaging system
-- **Video Calling** - Built-in professional video conferencing
+- **1-to-1 Video Calling** - Built-in professional video conferencing for individual sessions
 - **Payment Gateway** - Razorpay integration with multi-currency support
 
 ### Value Proposition
-*"We're launching India's most comprehensive video consultation platform in May 2026 - helping individual consultants scale their practice and organizations build their private consulting ecosystems."*
+*"We're launching India's most comprehensive 1-to-1 video consultation platform in May 2026 - helping individual consultants scale their practice through personalized sessions and organizations build their private consulting ecosystems."*
 
 ---
 
@@ -110,11 +110,11 @@ Custom integrations and features
 ```
 Intro:
 "Hi, is this [Name]? I'm calling because we help consultants run 
-paid video consultations more professionally. Can I explain in 30 seconds?"
+paid 1-to-1 video consultations more professionally. Can I explain in 30 seconds?"
 
 Value:
-"Many consultants manage bookings and payments manually. Our platform 
-combines booking, payment, and video calls in one place, helping 
+"Many consultants manage bookings and payments manually for their individual sessions. Our platform 
+combines booking, payment, and 1-to-1 video calls in one place, helping 
 consultants increase their session bookings by 40%."
 
 Close:
@@ -125,10 +125,10 @@ Close:
 ```
 Hi [Name] 👋
 
-We help consultants like you manage paid video consultations with:
+We help consultants like you manage paid 1-to-1 video consultations with:
 ✅ Automated booking system
 ✅ Integrated payments  
-✅ Professional video calls
+✅ Professional 1-to-1 video calls
 ✅ Client management dashboard
 
 Interested in a quick demo? Takes just 10 minutes.
@@ -140,16 +140,16 @@ Best regards,
 
 ### Email Template
 ```
-Subject: Turn Your Expertise Into Recurring Revenue
+Subject: Turn Your Expertise Into Recurring Revenue Through 1-to-1 Sessions
 
 Hi [Name],
 
 I noticed you offer online consultations. We've built a platform 
-specifically for consultants to:
+specifically for consultants to conduct 1-to-1 video sessions:
 
-• Convert more calls into paid sessions
-• Eliminate booking hassles
-• Get paid instantly after each call
+• Convert more leads into paid individual sessions
+• Eliminate booking hassles for personal consultations
+• Get paid instantly after each 1-to-1 call
 • Build a professional consultant brand
 
 Our early users are completing 40% more paid sessions per month.
@@ -166,9 +166,9 @@ OneOOne Platform Team
 Hi [Name],
 
 I noticed you offer online consultations. We help consultants like 
-you streamline bookings, payments, and video calls in one platform.
+you streamline bookings, payments, and 1-to-1 video calls in one platform.
 
-Our users report 40% more paid sessions monthly.
+Our users report 40% more paid individual sessions monthly.
 
 Open to a brief demo?
 
@@ -186,7 +186,7 @@ Best,
    - Consultant dashboard
    - Booking calendar integration  
    - Payment processing demo
-   - Video call functionality
+   - 1-to-1 video call functionality
    - Client management features
 3. **Benefits Recap (2 mins)** - ROI & time savings
 4. **Next Steps (2 mins)** - Trial signup or direct purchase
@@ -195,7 +195,7 @@ Best,
 - [ ] Live platform access ready
 - [ ] Sample consultant profile prepared
 - [ ] Payment demo with test transactions
-- [ ] Video call quality demonstration
+- [ ] 1-to-1 video call quality demonstration
 - [ ] Pricing sheet available
 - [ ] Trial signup link ready
 
@@ -428,7 +428,7 @@ Hi [Name],
 I hope this email finds you well. I'm reaching out because you have experience in sales, and I believe you'd be interested in a ground-floor opportunity with India's next major platform launch.
 
 🚀 THE OPPORTUNITY
-We're launching India's most advanced video consultation platform in May 2026 (think Zoom + Calendly + Razorpay + WhatsApp combined). We're building the sales team now for this massive launch.
+We're launching India's most advanced 1-to-1 video consultation platform in May 2026 (think Zoom + Calendly + Razorpay + WhatsApp combined for individual sessions). We're building the sales team now for this massive launch.
 
 💰 DUAL EARNINGS OPPORTUNITY
 **TIER 1: Individual Consultants**
@@ -452,9 +452,9 @@ We're launching India's most advanced video consultation platform in May 2026 (t
 **Organizations:** Get private, branded consultation portals
 
 Both solve the same core problems:
-- Convert more leads into paid sessions
-- Automate booking & payment collection
-- Conduct professional video consultations
+- Convert more leads into paid individual sessions
+- Automate booking & payment collection for 1-to-1 meetings
+- Conduct professional 1-to-1 video consultations
 - Manage clients efficiently
 
 📊 REALISTIC EARNINGS POTENTIAL
@@ -512,7 +512,7 @@ Worth a 2-minute explanation?
 ```
 Great! Here's the opportunity:
 
-🚀 WHAT: India's most advanced video consultation platform launching May 2026
+🚀 WHAT: India's most advanced 1-to-1 video consultation platform launching May 2026
 💰 EARNING: Dual commission structure
   → Individual consultants: 25% commission  
   → Organizations: 15% of enterprise deals
@@ -597,7 +597,7 @@ Do you have 2 minutes for me to explain?"
 ```
 "Here's what we offer:
 
-1. PROVEN PRODUCT: 6-month-old video consultation platform 
+1. PROVEN PRODUCT: 6-month-old 1-to-1 video consultation platform 
    that's already profitable with 100+ paying customers
 
 2. HIGH COMMISSIONS: 25% of first-year revenue - that's 
