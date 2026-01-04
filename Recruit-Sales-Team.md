@@ -461,13 +461,8 @@ Both solve the same core problems:
 - Conduct professional 1-to-1 video consultations
 - Manage clients efficiently
 
-📊 REALISTIC EARNINGS POTENTIAL
-Month 1-3 (Learning): ₹15K-₹40K (building consultant base)
-Month 4-6 (Scaling): ₹60K-₹1.2L (consultants qualifying + initial orgs)
-Month 7+ (Full Performance): ₹1.5L-₹3L+ (qualified consultants + organizations)
-
-*Top performers targeting both tiers can earn ₹2-3L monthly*
 *Note: Individual consultant commission only after 10 completed sessions*
+*Enterprise deals provide high-value commissions ranging ₹50K-₹1.5L+ per contract*
 
 🎯 IDEAL CANDIDATES
 • 2+ years B2B sales experience
@@ -504,13 +499,16 @@ P.S. Early joiners get first pick of territories and access to both individual c
 ```
 Hi [Name] 👋
 
-Saw your sales background on LinkedIn. Quick question - 
-interested in joining the sales team for India's next major 
-platform launch (May 2026)?
+Saw your sales background on LinkedIn. We're building the sales team 
+for India's most advanced 1-to-1 video consultation platform launching May 2026.
 
-Earning potential: ₹2-5L monthly. Two-tier market approach.
+💰 DUAL COMMISSION STRUCTURE:
+→ Individual Consultants: ₹500 per qualified consultant (after 10 sessions)
+→ Organizations: ₹50K-₹1.5L+ per enterprise deal (10% of contract value)
 
-Worth a 2-minute explanation?
+🚀 PLATFORM READY: Auth0 security, integrated payments, professional video calling
+
+Interested in 15-min demo to see the earning potential?
 ```
 
 ### Message 2: Follow-up (if they respond positively)
@@ -569,14 +567,18 @@ Available for a quick call this week?
 ```
 Hi [Name],
 
-I noticed your sales experience with B2B products. 
+I noticed your sales experience with B2B products.
 
-We're looking for sales partners to help scale our profitable 
-video consultation platform. 
+We're launching India's most comprehensive 1-to-1 video consultation 
+platform in May 2026 and building our sales team now.
 
-Top performers earning ₹1.5-2L monthly on commission.
+💰 Commission Structure:
+→ ₹500 per qualified consultant (individual tier)
+→ ₹50K-₹1.5L per organization deal (enterprise tier)
 
-Worth a brief conversation?
+Platform combines booking + payments + video calls in one solution.
+
+Worth a brief demo to see the opportunity?
 
 Best,
 [Your Name]
@@ -647,17 +649,14 @@ Sales Commission: ₹10,000 × 5% = ₹500 (paid after 10th session completion)
 *Simple Summary: Every qualified consultant = ₹500 commission*
 
 **TIER 2: Organizations (Private Portals)**
-BASE COMMISSION: 15% of total contract value
+BASE COMMISSION: 10% of total contract value
 
 EXAMPLE CALCULATIONS:
-Small Org (₹2L annually): ₹2L × 15% = ₹30,000 per deal
-Medium Org (₹5L annually): ₹5L × 15% = ₹75,000 per deal
-Large Org (₹10L+ annually): ₹10L × 15% = ₹1,50,000+ per deal
+Small Org (₹5L annually): ₹5L × 10% = ₹50,000 per deal
+Medium Org (₹10L+ annually): ₹10L × 10% = ₹1,00,000+ per deal
+Large Org (₹15L+ annually): ₹15L × 10% = ₹1,50,000+ per deal
 
-**COMBINED EARNINGS POTENTIAL:**
-Month 1-3: Building consultant base (waiting for 10-session qualification) = ₹10K-₹30K
-Month 4-6: Consultants qualifying + organizations = ₹50K-₹1.5L
-Month 7+: Full dual-tier with qualified consultants = ₹1L-₹3L+
+
 
 **BONUS STRUCTURE:**
 10+ qualified consultants/month: ₹10,000 bonus
