@@ -434,14 +434,27 @@ I hope this email finds you well. I'm reaching out because you have experience i
 🚀 THE OPPORTUNITY
 We're launching India's most advanced 1-to-1 video consultation platform in May 2026 (think Zoom + Calendly + Razorpay + WhatsApp combined for individual sessions). We're building the sales team now for this massive launch.
 
-💰 DUAL EARNINGS OPPORTUNITY
-**TIER 1: Individual Consultants**
-• 25% commission on subscriptions (₹9K-₹37K per consultant)
-• High volume, steady income stream
+💰 DUAL-TIER COMMISSION STRUCTURE (Crystal Clear)
+
+**TIER 1: Individual Consultants (Public Platform)**
+COMMISSION QUALIFICATION: Only after consultant completes 10 paid sessions
+BASE COMMISSION: 5% of first 10 sessions total amount
+COMMISSION SCOPE: One-time payment for first 10 sessions only
+
+EXAMPLE CALCULATION (First 10 Sessions Only):
+Session Rate: ₹1,000 per session
+First 10 Sessions Total: ₹1,000 × 10 = ₹10,000
+Sales Commission: ₹10,000 × 5% = ₹500 (paid after 10th session completion)
+
+*Simple Summary: Every qualified consultant = ₹500 commission*
 
 **TIER 2: Organizations (Private Portals)**
-• 15% commission on enterprise deals (₹30K-₹1.5L per organization)
-• Lower volume, but massive payouts per deal
+BASE COMMISSION: 10% of total contract value
+
+EXAMPLE CALCULATIONS:
+Small Org (₹5L annually): ₹5L × 10% = ₹50,000 per deal
+Medium Org (₹10L+ annually): ₹10L × 10% = ₹1,00,000+ per deal
+Large Org (₹15L+ annually): ₹15L × 10% = ₹1,50,000+ per deal
 
 🏆 WHY THIS IS A GAME-CHANGER
 ✅ Platform launches May 2026 (6+ months development complete)
@@ -461,15 +474,12 @@ Both solve the same core problems:
 - Conduct professional 1-to-1 video consultations
 - Manage clients efficiently
 
-*Note: Individual consultant commission only after 10 completed sessions*
-*Enterprise deals provide high-value commissions ranging ₹50K-₹1.5L+ per contract*
-
 🎯 IDEAL CANDIDATES
 • 2+ years B2B sales experience
 • Comfortable with tech products
-• Goal: ₹2L+ monthly income
-• Available 6-8 hours daily
 • Ready to be part of a platform launch
+• Available 6-8 hours daily
+• Strong English communication
 
 📞 NEXT STEPS
 We're selecting only 10 sales partners for the launch team.
