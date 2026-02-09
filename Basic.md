@@ -515,7 +515,7 @@ data:
 
 AKS is **Microsoft's managed Kubernetes service** in Azure. Instead of setting up and managing your own Kubernetes cluster, Azure does the heavy lifting for you.
 
-### 4.1 AKS vs Self-Managed Kubernetes
+### 4.2 AKS vs Self-Managed Kubernetes
 
 | **Aspect** | **Self-Managed K8s** | **AKS** |
 |------------|----------------------|---------|
@@ -526,7 +526,138 @@ AKS is **Microsoft's managed Kubernetes service** in Azure. Instead of setting u
 | **Cost** | Pay for all nodes | Pay only for worker nodes |
 | **Backup** | You manage backups | Integrated with Azure Backup |
 
-### 4.2 AKS Architecture
+### 4.3 AKS Architecture Flow Diagram
+
+```mermaid
+graph TB
+    subgraph "Azure Subscription"
+        subgraph "Resource Group"
+            subgraph "AKS Cluster"
+                subgraph "Azure Managed Control Plane (FREE)"
+                    API_AKS[API Server]
+                    ETCD_AKS[(etcd)]
+                    SCHED_AKS[Scheduler]
+                    CM_AKS[Controller Manager]
+                end
+                
+                subgraph "Node Pool 1 (System)"
+                    N1[Node 1<br/>Standard_D2s_v3]
+                    N2[Node 2<br/>Standard_D2s_v3]
+                    N3[Node 3<br/>Standard_D2s_v3]
+                end
+                
+                subgraph "Node Pool 2 (User Apps)"
+                    N4[Node 4<br/>Standard_D4s_v3]
+                    N5[Node 5<br/>Standard_D4s_v3]
+                end
+                
+                subgraph "Virtual Nodes (Serverless)"
+                    ACI[Azure Container<br/>Instances]
+                end
+            end
+            
+            ACR[Azure Container<br/>Registry]
+            KV[Azure Key Vault]
+            LB[Azure Load<br/>Balancer]
+        end
+        
+        subgraph "Azure Services Integration"
+            AAD[Azure Active<br/>Directory]
+            MON[Azure Monitor]
+            VNET[Virtual Network]
+        end
+    end
+    
+    USER_AKS[Developer<br/>kubectl/Portal] --> API_AKS
+    API_AKS --> ETCD_AKS
+    API_AKS --> N1
+    API_AKS --> N4
+    API_AKS --> ACI
+    ACR --> N1
+    ACR --> N4
+    KV --> N1
+    KV --> N4
+    AAD --> API_AKS
+    MON --> N1
+    MON --> N4
+    LB --> N1
+    LB --> N4
+    VNET --> N1
+    VNET --> N4
+```
+
+#### **AKS Request Flow with Azure Integration**
+```
+Developer Workflow in AKS:
+
+1. Developer ──────────► Azure Portal/kubectl
+                            │
+2. Azure AD ──────────────► Authenticates user
+                            │
+3. kubectl ───────────────► AKS API Server (Azure Managed)
+                            │
+4. API Server ────────────► Validates RBAC permissions
+                            │
+5. API Server ────────────► etcd (Azure Managed)
+                            │
+6. Scheduler ─────────────► Selects appropriate node pool
+                            │
+7. kubelet ───────────────► Pulls image from ACR
+                            │
+8. Container Runtime ─────► Creates pod with secrets from Key Vault
+                            │
+9. kube-proxy ────────────► Configures Azure Load Balancer
+                            │
+10. Azure Monitor ────────► Collects metrics and logs
+                            │
+11. Pod ──────────────────► Running in AKS cluster
+
+Azure Services Integration:
+┌─────────────────────────────────────────────────────────────┐
+│                     AKS CLUSTER                             │
+│  ┌───────────────────────────────────────────────────────┐  │
+│  │              AZURE MANAGED                            │  │
+│  │          ┌─────────────────────┐                      │  │
+│  │          │   Control Plane     │                      │  │
+│  │          │   • API Server      │                      │  │
+│  │          │   • etcd           │                      │  │
+│  │          │   • Scheduler      │                      │  │
+│  │          │   • Controller Mgr │                      │  │
+│  │          └─────────────────────┘                      │  │
+│  └───────────────────────────────────────────────────────┘  │
+│                         │                                   │
+│                         ▼                                   │
+│  ┌───────────────────────────────────────────────────────┐  │
+│  │                WORKER NODES                           │  │
+│  │  ┌─────────┐  ┌─────────┐  ┌─────────┐               │  │
+│  │  │ Node 1  │  │ Node 2  │  │ Node N  │               │  │
+│  │  │ System  │  │ Apps    │  │ GPU     │               │  │
+│  │  └─────────┘  └─────────┘  └─────────┘               │  │
+│  └───────────────────────────────────────────────────────┘  │
+└─────────────────────────────────────────────────────────────┘
+                         │
+                         ▼
+┌─────────────────────────────────────────────────────────────┐
+│                 AZURE INTEGRATION                           │
+│                                                             │
+│ ┌─────────────┐ ┌─────────────┐ ┌─────────────┐            │
+│ │Azure Active │ │   Azure     │ │   Azure     │            │
+│ │ Directory   │ │ Container   │ │ Key Vault   │            │
+│ │             │ │ Registry    │ │             │            │
+│ │• RBAC       │ │• Images     │ │• Secrets    │            │
+│ │• Users      │ │• Security   │ │• Certs      │            │
+│ └─────────────┘ └─────────────┘ └─────────────┘            │
+│                                                             │
+│ ┌─────────────┐ ┌─────────────┐ ┌─────────────┐            │
+│ │   Azure     │ │   Azure     │ │  Virtual    │            │
+│ │  Monitor    │ │    Load     │ │  Network    │            │
+│ │             │ │  Balancer   │ │             │            │
+│ │• Metrics    │ │• External   │ │• Subnets    │            │
+│ │• Logs       │ │  Access     │ │• Security   │            │
+│ │• Alerts     │ │• SSL Term   │ │  Groups     │            │
+│ └─────────────┘ └─────────────┘ └─────────────┘            │
+└─────────────────────────────────────────────────────────────┘
+```
 
 ```
 AKS Cluster Architecture
@@ -851,6 +982,82 @@ kubectl scale deployment api-backend --replicas=5
 
 # Rolling update
 kubectl set image deployment/api-backend api=myregistry.azurecr.io/ecommerce-api:v1.3.0
+```
+
+### **Complete Application Flow Diagram**
+```
+E-commerce Application Deployment Flow in AKS:
+
+┌─────────────────────────────────────────────────────────────┐
+│                    INTERNET                                  │
+└──────────────────────┬──────────────────────────────────────┘
+                       │ HTTPS Traffic
+                       ▼
+┌─────────────────────────────────────────────────────────────┐
+│              AZURE LOAD BALANCER                            │
+│              (Public IP: 20.1.2.3)                         │
+└──────────────────────┬──────────────────────────────────────┘
+                       │ Load Balance
+                       ▼
+┌─────────────────────────────────────────────────────────────┐
+│                   AKS CLUSTER                               │
+│                                                             │
+│  ┌─────────────────────────────────────────────────────────┐ │
+│  │                  FRONTEND SERVICE                       │ │
+│  │            (ClusterIP: 10.0.1.100:80)                  │ │
+│  └─────────────────────┬───────────────────────────────────┘ │
+│                        │ Round Robin                         │
+│  ┌─────────────────────┼───────────────────────────────────┐ │
+│  │                     │                                   │ │
+│  │  ┌─────────────┐   │   ┌─────────────┐                │ │
+│  │  │ Frontend    │   │   │ Frontend    │                │ │
+│  │  │ Pod 1       │   │   │ Pod 2       │                │ │
+│  │  │ nginx:80    │   │   │ nginx:80    │                │ │
+│  │  └──────┬──────┘   │   └──────┬──────┘                │ │
+│  │         │ API Call │          │ API Call              │ │
+│  │         │          │          │                       │ │
+│  │  ┌──────▼──────────┼──────────▼──────┐                │ │
+│  │  │           API SERVICE             │                │ │
+│  │  │      (ClusterIP: 10.0.1.200:8080)│                │ │
+│  │  └──────────────────┬────────────────┘                │ │
+│  │                     │ Load Balance                    │ │
+│  │  ┌──────────────────┼────────────────────────────────┐ │ │
+│  │  │                  │                                │ │ │
+│  │  │ ┌──────────┐    │    ┌──────────┐  ┌──────────┐ │ │ │
+│  │  │ │API Pod 1 │    │    │API Pod 2 │  │API Pod 3 │ │ │ │
+│  │  │ │:8080     │    │    │:8080     │  │:8080     │ │ │ │
+│  │  │ └────┬─────┘    │    └────┬─────┘  └────┬─────┘ │ │ │
+│  │  │      │ DB Query │         │ DB Query     │ DB    │ │ │
+│  │  │      │          │         │              │ Query │ │ │
+│  │  └──────┼──────────┼─────────┼──────────────┼───────┘ │ │
+│  │         │          │         │              │         │ │
+│  │  ┌──────▼──────────┼─────────▼──────────────▼───────┐ │ │
+│  │  │                MySQL SERVICE                    │ │ │
+│  │  │          (ClusterIP: 10.0.1.300:3306)          │ │ │
+│  │  └──────────────────┬────────────────────────────────┘ │ │
+│  │                     │                                  │ │
+│  │  ┌──────────────────▼────────────────────────────────┐ │ │
+│  │  │              MySQL StatefulSet                   │ │ │
+│  │  │                                                  │ │ │
+│  │  │  ┌─────────────────────────────────────────────┐ │ │ │
+│  │  │  │           MySQL Pod                         │ │ │
+│  │  │  │           :3306                             │ │ │
+│  │  │  │  ┌─────────────────────────────────────────┐│ │ │ │
+│  │  │  │  │      Persistent Volume                  ││ │ │ │
+│  │  │  │  │      (Azure Disk - 20GB)               ││ │ │ │
+│  │  │  │  │      /var/lib/mysql                     ││ │ │ │
+│  │  │  │  └─────────────────────────────────────────┘│ │ │ │
+│  │  │  └─────────────────────────────────────────────┘ │ │ │
+│  │  └───────────────────────────────────────────────────┘ │ │
+│  └─────────────────────────────────────────────────────────┘ │
+└─────────────────────────────────────────────────────────────┘
+
+Request Flow Example:
+1. User → Azure Load Balancer → Frontend Service → Frontend Pod
+2. Frontend Pod → API Service → API Pod (load balanced)  
+3. API Pod → MySQL Service → MySQL Pod
+4. MySQL Pod → Persistent Volume (data storage)
+5. Response flows back through same path
 ```
 
 ---
