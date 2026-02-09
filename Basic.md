@@ -112,195 +112,6 @@ Worker Nodes
 └── Container Runtime (Docker/containerd)
 ```
 
-### 📊 Kubernetes Architecture Flow Diagrams
-
-#### **High-Level Architecture Flow**
-```mermaid
-graph TB
-    subgraph "Control Plane (Master Node)"
-        API[API Server]
-        ETCD[(etcd Database)]
-        SCHED[Scheduler]
-        CM[Controller Manager]
-    end
-    
-    subgraph "Worker Node 1"
-        KL1[kubelet]
-        KP1[kube-proxy]
-        CR1[Container Runtime]
-        POD1[Pods]
-    end
-    
-    subgraph "Worker Node 2"
-        KL2[kubelet]
-        KP2[kube-proxy]
-        CR2[Container Runtime]
-        POD2[Pods]
-    end
-    
-    USER[User/kubectl] --> API
-    API <--> ETCD
-    API --> SCHED
-    API --> CM
-    API --> KL1
-    API --> KL2
-    KL1 --> CR1
-    KL2 --> CR2
-    CR1 --> POD1
-    CR2 --> POD2
-    KP1 --> POD1
-    KP2 --> POD2
-```
-
-#### **Component Communication Flow**
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                        CONTROL PLANE                            │
-│                                                                 │
-│  ┌─────────────┐    ┌──────────┐    ┌───────────┐              │
-│  │ API Server  │◄──►│   etcd   │    │Scheduler  │              │
-│  │    :6443    │    │  :2379   │    │   :10259  │              │
-│  └─────┬───────┘    └──────────┘    └─────┬─────┘              │
-│        │                                  │                    │
-│        │           ┌─────────────────────┐│                    │
-│        │           │ Controller Manager  ││                    │
-│        │           │      :10257        ││                    │
-│        │           └─────────────────────┘│                    │
-│        │                                  │                    │
-└────────┼──────────────────────────────────┼────────────────────┘
-         │                                  │
-         │ HTTPS/gRPC                      │
-         │                                  │
-┌────────▼──────────────────────────────────▼────────────────────┐
-│                      WORKER NODES                              │
-│                                                                 │
-│  Node 1               │              Node 2                    │
-│  ┌─────────────┐     │          ┌─────────────┐                │
-│  │   kubelet   │◄────┼──────────┤   kubelet   │                │
-│  │   :10250    │     │          │   :10250    │                │
-│  └─────┬───────┘     │          └─────┬───────┘                │
-│        │             │                │                        │
-│        ▼             │                ▼                        │
-│  ┌─────────────┐     │          ┌─────────────┐                │
-│  │Container    │     │          │Container    │                │
-│  │Runtime      │     │          │Runtime      │                │
-│  │(Docker/     │     │          │(Docker/     │                │
-│  │containerd)  │     │          │containerd)  │                │
-│  └─────┬───────┘     │          └─────┬───────┘                │
-│        │             │                │                        │
-│        ▼             │                ▼                        │
-│  ┌─────────────┐     │          ┌─────────────┐                │
-│  │    Pods     │     │          │    Pods     │                │
-│  │   🐳🐳🐳    │     │          │   🐳🐳🐳    │                │
-│  └─────────────┘     │          └─────────────┘                │
-│        ▲             │                ▲                        │
-│        │             │                │                        │
-│  ┌─────┴───────┐     │          ┌─────┴───────┐                │
-│  │ kube-proxy  │◄────┼──────────┤ kube-proxy  │                │
-│  │   :10256    │     │          │   :10256    │                │
-│  └─────────────┘     │          └─────────────┘                │
-│                      │                                         │
-└──────────────────────────────────────────────────────────────┘
-```
-
-#### **Pod Creation Flow (Step by Step)**
-```
-User Request Flow: kubectl create deployment nginx --image=nginx
-
-1. kubectl ──────────► API Server (validates request)
-                           │
-2. API Server ──────────► etcd (stores desired state)
-                           │
-3. API Server ──────────► Controller Manager
-                           │
-4. Controller Manager ──► Creates ReplicaSet
-                           │
-5. API Server ──────────► etcd (stores ReplicaSet)
-                           │
-6. Controller Manager ──► Creates Pod specification
-                           │
-7. API Server ──────────► etcd (stores Pod spec)
-                           │
-8. Scheduler (watches) ──► Finds unscheduled Pod
-                           │
-9. Scheduler ──────────► Selects best Node
-                           │
-10. API Server ─────────► etcd (updates Pod with node assignment)
-                           │
-11. kubelet (watches) ──► Sees new Pod assigned to its node
-                           │
-12. kubelet ────────────► Container Runtime (pull image & create container)
-                           │
-13. Container Runtime ──► Starts nginx container
-                           │
-14. kubelet ────────────► Reports Pod status to API Server
-                           │
-15. API Server ─────────► etcd (updates Pod status to Running)
-```
-
-#### **Network Traffic Flow**
-```
-External Request → Load Balancer → Service → Pods
-
-┌─────────────┐    ┌─────────────┐    ┌─────────────┐
-│   Internet  │    │    Azure    │    │   Service   │
-│   Request   ├───►│    Load     ├───►│(kube-proxy) │
-│             │    │   Balancer  │    │             │
-└─────────────┘    └─────────────┘    └──────┬──────┘
-                                             │
-                   ┌─────────────────────────┼─────────────────────────┐
-                   │         Load Balancing Logic                      │
-                   └─────────────────────────┼─────────────────────────┘
-                                             │
-         ┌───────────────────┬───────────────┼───────────────┬──────────────────┐
-         │                   │               │               │                  │
-         ▼                   ▼               ▼               ▼                  ▼
-   ┌──────────┐        ┌──────────┐    ┌──────────┐   ┌──────────┐       ┌──────────┐
-   │  Pod 1   │        │  Pod 2   │    │  Pod 3   │   │  Pod 4   │       │  Pod N   │
-   │nginx:80  │        │nginx:80  │    │nginx:80  │   │nginx:80  │       │nginx:80  │
-   │Node A    │        │Node A    │    │Node B    │   │Node B    │       │Node C    │
-   └──────────┘        └──────────┘    └──────────┘   └──────────┘       └──────────┘
-```
-
-#### **Control Plane Component Interaction**
-```
-┌─────────────────────────────────────────────────────────────┐
-│                    CONTROL PLANE                            │
-│                                                             │
-│  ┌─────────────────────────────────────────────────────────┐ │
-│  │                API SERVER (Hub)                         │ │
-│  │                                                         │ │
-│  │  • Authentication & Authorization                       │ │
-│  │  • Request Validation                                   │ │
-│  │  • Resource Management                                  │ │
-│  │  • Cluster State Gateway                               │ │
-│  └─────────────────┬───────────────────────────────────────┘ │
-│                    │                                         │
-│    ┌───────────────┼───────────────┐                         │
-│    │               │               │                         │
-│    ▼               ▼               ▼                         │
-│  ┌─────────┐   ┌────────┐   ┌──────────────┐                │
-│  │  etcd   │   │Scheduler│   │ Controller   │                │
-│  │Database │   │         │   │  Manager     │                │
-│  │         │   │         │   │              │                │
-│  │• Stores │   │• Watches│   │• Deployment  │                │
-│  │  all    │   │  for    │   │  Controller  │                │
-│  │  cluster│   │  unsche-│   │• ReplicaSet  │                │
-│  │  state  │   │  duled  │   │  Controller  │                │
-│  │• Config │   │  pods   │   │• Node        │                │
-│  │  Maps   │   │• Selects│   │  Controller  │                │
-│  │• Secrets│   │  best   │   │• Endpoint    │                │
-│  │         │   │  node   │   │  Controller  │                │
-│  └────▲────┘   └────▲───┘   └───────▲──────┘                │
-│       │             │               │                       │
-│       │             │               │                       │
-│       └─────────────┼───────────────┼───────────────────────┤
-│                     │               │                       │
-│       READ/WRITE    │ WATCH         │ CREATE/UPDATE         │
-│       OPERATIONS    │ OPERATIONS    │ OPERATIONS            │
-└─────────────────────────────────────────────────────────────┘
-```
-
 ### 3.1 Master Node Components (The Brain)
 
 #### **API Server** 🖥️
@@ -505,6 +316,205 @@ metadata:
   name: app-secrets
 data:
   password: cGFzc3dvcmQxMjM=  # base64 encoded
+```
+
+---
+
+## 3.4 📊 Kubernetes Architecture Flow Diagrams
+
+Now that you understand each component, let's see how they all work together!
+
+#### **High-Level Architecture Flow**
+```mermaid
+graph TB
+    subgraph "Control Plane (Master Node)"
+        API[API Server]
+        ETCD[(etcd Database)]
+        SCHED[Scheduler]
+        CM[Controller Manager]
+    end
+    
+    subgraph "Worker Node 1"
+        KL1[kubelet]
+        KP1[kube-proxy]
+        CR1[Container Runtime]
+        POD1[Pods]
+    end
+    
+    subgraph "Worker Node 2"
+        KL2[kubelet]
+        KP2[kube-proxy]
+        CR2[Container Runtime]
+        POD2[Pods]
+    end
+    
+    USER[User/kubectl] --> API
+    API <--> ETCD
+    API --> SCHED
+    API --> CM
+    API --> KL1
+    API --> KL2
+    KL1 --> CR1
+    KL2 --> CR2
+    CR1 --> POD1
+    CR2 --> POD2
+    KP1 --> POD1
+    KP2 --> POD2
+```
+
+#### **Component Communication Flow**
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                        CONTROL PLANE                            │
+│                                                                 │
+│  ┌─────────────┐    ┌──────────┐    ┌───────────┐              │
+│  │ API Server  │◄──►│   etcd   │    │Scheduler  │              │
+│  │    :6443    │    │  :2379   │    │   :10259  │              │
+│  └─────┬───────┘    └──────────┘    └─────┬─────┘              │
+│        │                                  │                    │
+│        │           ┌─────────────────────┐│                    │
+│        │           │ Controller Manager  ││                    │
+│        │           │      :10257        ││                    │
+│        │           └─────────────────────┘│                    │
+│        │                                  │                    │
+└────────┼──────────────────────────────────┼────────────────────┘
+         │                                  │
+         │ HTTPS/gRPC                      │
+         │                                  │
+┌────────▼──────────────────────────────────▼────────────────────┐
+│                      WORKER NODES                              │
+│                                                                 │
+│  Node 1               │              Node 2                    │
+│  ┌─────────────┐     │          ┌─────────────┐                │
+│  │   kubelet   │◄────┼──────────┤   kubelet   │                │
+│  │   :10250    │     │          │   :10250    │                │
+│  └─────┬───────┘     │          └─────┬───────┘                │
+│        │             │                │                        │
+│        ▼             │                ▼                        │
+│  ┌─────────────┐     │          ┌─────────────┐                │
+│  │Container    │     │          │Container    │                │
+│  │Runtime      │     │          │Runtime      │                │
+│  │(Docker/     │     │          │(Docker/     │                │
+│  │containerd)  │     │          │containerd)  │                │
+│  └─────┬───────┘     │          └─────┬───────┘                │
+│        │             │                │                        │
+│        ▼             │                ▼                        │
+│  ┌─────────────┐     │          ┌─────────────┐                │
+│  │    Pods     │     │          │    Pods     │                │
+│  │   🐳🐳🐳    │     │          │   🐳🐳🐳    │                │
+│  └─────────────┘     │          └─────────────┘                │
+│        ▲             │                ▲                        │
+│        │             │                │                        │
+│  ┌─────┴───────┐     │          ┌─────┴───────┐                │
+│  │ kube-proxy  │◄────┼──────────┤ kube-proxy  │                │
+│  │   :10256    │     │          │   :10256    │                │
+│  └─────────────┘     │          └─────────────┘                │
+│                      │                                         │
+└──────────────────────────────────────────────────────────────┘
+```
+
+#### **Pod Creation Flow (Step by Step)**
+Now you can see how **API Server**, **etcd**, **Scheduler**, **Controller Manager**, and **kubelet** work together:
+
+```
+User Request Flow: kubectl create deployment nginx --image=nginx
+
+1. kubectl ──────────► API Server (validates request)
+                           │
+2. API Server ──────────► etcd (stores desired state)
+                           │
+3. API Server ──────────► Controller Manager
+                           │
+4. Controller Manager ──► Creates ReplicaSet
+                           │
+5. API Server ──────────► etcd (stores ReplicaSet)
+                           │
+6. Controller Manager ──► Creates Pod specification
+                           │
+7. API Server ──────────► etcd (stores Pod spec)
+                           │
+8. Scheduler (watches) ──► Finds unscheduled Pod
+                           │
+9. Scheduler ──────────► Selects best Node
+                           │
+10. API Server ─────────► etcd (updates Pod with node assignment)
+                           │
+11. kubelet (watches) ──► Sees new Pod assigned to its node
+                           │
+12. kubelet ────────────► Container Runtime (pull image & create container)
+                           │
+13. Container Runtime ──► Starts nginx container
+                           │
+14. kubelet ────────────► Reports Pod status to API Server
+                           │
+15. API Server ─────────► etcd (updates Pod status to Running)
+```
+
+#### **Network Traffic Flow**
+See how **kube-proxy** and **Services** manage network traffic:
+
+```
+External Request → Load Balancer → Service → Pods
+
+┌─────────────┐    ┌─────────────┐    ┌─────────────┐
+│   Internet  │    │    Azure    │    │   Service   │
+│   Request   ├───►│    Load     ├───►│(kube-proxy) │
+│             │    │   Balancer  │    │             │
+└─────────────┘    └─────────────┘    └──────┬──────┘
+                                             │
+                   ┌─────────────────────────┼─────────────────────────┐
+                   │         Load Balancing Logic                      │
+                   └─────────────────────────┼─────────────────────────┘
+                                             │
+         ┌───────────────────┬───────────────┼───────────────┬──────────────────┐
+         │                   │               │               │                  │
+         ▼                   ▼               ▼               ▼                  ▼
+   ┌──────────┐        ┌──────────┐    ┌──────────┐   ┌──────────┐       ┌──────────┐
+   │  Pod 1   │        │  Pod 2   │    │  Pod 3   │   │  Pod 4   │       │  Pod N   │
+   │nginx:80  │        │nginx:80  │    │nginx:80  │   │nginx:80  │       │nginx:80  │
+   │Node A    │        │Node A    │    │Node B    │   │Node B    │       │Node C    │
+   └──────────┘        └──────────┘    └──────────┘   └──────────┘       └──────────┘
+```
+
+#### **Control Plane Component Interaction**
+Here's how all the **Control Plane** components collaborate:
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                    CONTROL PLANE                            │
+│                                                             │
+│  ┌─────────────────────────────────────────────────────────┐ │
+│  │                API SERVER (Hub)                         │ │
+│  │                                                         │ │
+│  │  • Authentication & Authorization                       │ │
+│  │  • Request Validation                                   │ │
+│  │  • Resource Management                                  │ │
+│  │  • Cluster State Gateway                               │ │
+│  └─────────────────┬───────────────────────────────────────┘ │
+│                    │                                         │
+│    ┌───────────────┼───────────────┐                         │
+│    │               │               │                         │
+│    ▼               ▼               ▼                         │
+│  ┌─────────┐   ┌────────┐   ┌──────────────┐                │
+│  │  etcd   │   │Scheduler│   │ Controller   │                │
+│  │Database │   │         │   │  Manager     │                │
+│  │         │   │         │   │              │                │
+│  │• Stores │   │• Watches│   │• Deployment  │                │
+│  │  all    │   │  for    │   │  Controller  │                │
+│  │  cluster│   │  unsche-│   │• ReplicaSet  │                │
+│  │  state  │   │  duled  │   │  Controller  │                │
+│  │• Config │   │  pods   │   │• Node        │                │
+│  │  Maps   │   │• Selects│   │  Controller  │                │
+│  │• Secrets│   │  best   │   │• Endpoint    │                │
+│  │         │   │  node   │   │  Controller  │                │
+│  └────▲────┘   └────▲───┘   └───────▲──────┘                │
+│       │             │               │                       │
+│       │             │               │                       │
+│       └─────────────┼───────────────┼───────────────────────┤
+│                     │               │                       │
+│       READ/WRITE    │ WATCH         │ CREATE/UPDATE         │
+│       OPERATIONS    │ OPERATIONS    │ OPERATIONS            │
+└─────────────────────────────────────────────────────────────┘
 ```
 
 ---
