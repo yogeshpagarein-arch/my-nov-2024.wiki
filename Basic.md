@@ -1216,10 +1216,13 @@ kubectl create deployment nginx --image=nginx
 ```
 
 Azure Services Integration:
+```
 ┌─────────────────────────────────────────────────────────────┐
 │                     AKS CLUSTER                             │
+│                                                             │
 │  ┌───────────────────────────────────────────────────────┐  │
-│  │              AZURE MANAGED                            │  │
+│  │              AZURE MANAGED (FREE)                     │  │
+│  │                                                       │  │
 │  │          ┌─────────────────────┐                      │  │
 │  │          │   Control Plane     │                      │  │
 │  │          │   • API Server      │                      │  │
@@ -1232,6 +1235,7 @@ Azure Services Integration:
 │                         ▼                                   │
 │  ┌───────────────────────────────────────────────────────┐  │
 │  │                WORKER NODES                           │  │
+│  │                                                       │  │
 │  │  ┌─────────┐  ┌─────────┐  ┌─────────┐               │  │
 │  │  │ Node 1  │  │ Node 2  │  │ Node N  │               │  │
 │  │  │ System  │  │ Apps    │  │ GPU     │               │  │
@@ -1260,6 +1264,7 @@ Azure Services Integration:
 │ │• Alerts     │ │• SSL Term   │ │  Groups     │            │
 │ └─────────────┘ └─────────────┘ └─────────────┘            │
 └─────────────────────────────────────────────────────────────┘
+```
 ```
 
 ```
