@@ -310,15 +310,19 @@ Teammate's Problem:
 Developer's Process:
 1. Write Dockerfile with exact Python version
 2. docker build -t my-web-app .
-3. docker push my-web-app (share the container)
-4. Send container to teammate
+3. docker push my-web-app (share the image to registry)
+4. Send image name to teammate
 
 Teammate's Success:
-1. docker pull my-web-app
-2. docker run my-web-app
+1. docker pull my-web-app (downloads the image)
+2. docker run my-web-app (creates and runs container from image)
 3. App works perfectly! 🎉
 4. Zero time debugging environment
 ```
+
+**Key Distinction:**
+- `docker pull` = Downloads the **image** (template)
+- `docker run` = Creates and runs a **container** (running instance)
 
 #### **Complete Docker Example**
 ```dockerfile
