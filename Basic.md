@@ -458,22 +458,33 @@ Decision: Schedule Pod on Node 2
 ```
 
 #### **Controller Manager** 🎛️
-- **What it does:** Ensures desired state = actual state
-- **Think of it as:** A vigilant supervisor
+- **What it does:** Watches etcd and creates/updates Kubernetes objects to maintain desired state
+- **Think of it as:** A supervisor who writes work orders (but doesn't directly manage workers)
+- **Key Point:** Controllers ONLY create objects in etcd - they never directly command other components
 - **Controllers include:**
-  - **ReplicaSet Controller:** Maintains desired number of pod replicas
-  - **Deployment Controller:** Manages rolling updates
-  - **Node Controller:** Monitors node health
+  - **Deployment Controller:** Watches Deployments, creates/updates ReplicaSets
+  - **ReplicaSet Controller:** Watches ReplicaSets, creates/deletes Pod objects
+  - **Node Controller:** Monitors node health and updates node status
 
 ```
-Controller Logic:
-Desired State: 3 nginx pods
+Controller Logic (The REAL Process):
+Desired State: 3 nginx pods (from Deployment)
 Current State: 2 nginx pods (1 crashed)
 
 Controller Action:
-1. Detects the discrepancy
-2. Tells Scheduler to create 1 new pod
-3. Monitors until desired state is achieved
+1. ReplicaSet Controller detects the discrepancy by watching etcd
+2. ReplicaSet Controller creates a NEW Pod object in etcd (via API Server)
+3. Scheduler watches etcd, sees the new unscheduled Pod
+4. Scheduler assigns the Pod to a node (updates Pod object in etcd)
+5. kubelet watches etcd, sees Pod assigned to its node
+6. kubelet tells Container Runtime to create the actual container
+```
+
+#### **Important: Controllers Don't Command - They Create Objects!**
+```
+❌ WRONG: Controller Manager → "Hey Scheduler, create a pod!"
+✅ RIGHT: Controller Manager → API Server → "Create this Pod object in etcd"
+         Scheduler (watching etcd) → "I see a new unscheduled Pod, let me assign it to a node"
 ```
 
 ### 3.2 Worker Node Components (The Workforce)
@@ -804,33 +815,60 @@ User Request Flow: kubectl create deployment nginx --image=nginx
 
 1. kubectl ──────────► API Server (validates request)
                            │
-2. API Server ──────────► etcd (stores desired state)
+2. API Server ──────────► etcd (stores Deployment object)
                            │
-3. API Server ──────────► Controller Manager
+3. Deployment Controller ► (watches etcd, sees new Deployment)
+   (part of Controller     │
+   Manager)               │
+4. Deployment Controller ► API Server: "Create ReplicaSet object"
                            │
-4. Controller Manager ──► Creates ReplicaSet
+5. API Server ──────────► etcd (stores ReplicaSet object)
                            │
-5. API Server ──────────► etcd (stores ReplicaSet)
+6. ReplicaSet Controller ► (watches etcd, sees new ReplicaSet)
+   (part of Controller     │
+   Manager)               │
+7. ReplicaSet Controller ► API Server: "Create Pod object"
                            │
-6. Controller Manager ──► Creates Pod specification
+8. API Server ──────────► etcd (stores Pod object - UNSCHEDULED)
                            │
-7. API Server ──────────► etcd (stores Pod spec)
+9. Scheduler ────────────► (watches etcd, sees unscheduled Pod)
                            │
-8. Scheduler (watches) ──► Finds unscheduled Pod
+10. Scheduler ───────────► API Server: "Update Pod with Node assignment"
                            │
-9. Scheduler ──────────► Selects best Node
+11. API Server ─────────► etcd (updates Pod with node assignment)
                            │
-10. API Server ─────────► etcd (updates Pod with node assignment)
+12. kubelet ─────────────► (watches etcd, sees Pod assigned to its node)
                            │
-11. kubelet (watches) ──► Sees new Pod assigned to its node
+13. kubelet ─────────────► Container Runtime: "Pull image & create container"
                            │
-12. kubelet ────────────► Container Runtime (pull image & create container)
+14. Container Runtime ───► Starts nginx container
                            │
-13. Container Runtime ──► Starts nginx container
+15. kubelet ─────────────► API Server: "Update Pod status to Running"
                            │
-14. kubelet ────────────► Reports Pod status to API Server
-                           │
-15. API Server ─────────► etcd (updates Pod status to Running)
+16. API Server ─────────► etcd (updates Pod status to Running)
+```
+
+#### **Key Insight: Everything Goes Through etcd**
+```
+┌─────────────────────────────────────────────────────────────┐
+│                    etcd (Central Database)                   │
+│                                                             │
+│  All Kubernetes objects live here:                         │
+│  • Deployments, ReplicaSets, Pods                         │
+│  • Current state & desired state                          │
+│  • Node assignments, pod status, etc.                     │
+└─────────────────┬───────────────────────────────────────────┘
+                  │ All components WATCH etcd for changes
+                  ▼
+┌─────────────────────────────────────────────────────────────┐
+│             Component Watching Pattern                      │
+│                                                             │
+│  Controller Manager: Watches for Deployments/ReplicaSets   │
+│  Scheduler: Watches for unscheduled Pods                   │
+│  kubelet: Watches for Pods assigned to its node           │
+│                                                             │
+│  When they see changes → They take action                  │
+└─────────────────────────────────────────────────────────────┘
 ```
 
 #### **Network Traffic Flow**
