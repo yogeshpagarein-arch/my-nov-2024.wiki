@@ -547,21 +547,81 @@ kind: Deployment
 metadata:
   name: nginx-deployment
 spec:
-  replicas: 3
+  replicas: 3                    # How many pods to create
   selector:
     matchLabels:
-      app: nginx
-  template:
+      app: nginx                 # How to identify the pods
+  template:                      # 👈 THIS IS THE POD TEMPLATE!
     metadata:
       labels:
-        app: nginx
-    spec:
-      containers:
-      - name: nginx
-        image: nginx:1.20
+        app: nginx               # Pod labels
+    spec:                        # 👈 THIS IS THE POD SPECIFICATION!
+      containers:                # What containers run in each pod
+      - name: nginx              # Container name
+        image: nginx:1.20        # Container image
         ports:
-        - containerPort: 80
+        - containerPort: 80      # Container port
 ```
+
+#### **Understanding the Pod Template in Deployment**
+
+**Where is the Pod Information?**
+In a Deployment YAML, the pod specification is embedded within the **`template`** section:
+
+```
+Deployment Hierarchy:
+├── replicas: 3 (how many pods)
+├── selector (how to find the pods)
+└── template (what each pod looks like)
+    ├── metadata (pod labels)
+    └── spec (pod specification)
+        └── containers (what containers run in each pod)
+```
+
+**What Kubernetes Actually Creates:**
+```
+Deployment YAML → Kubernetes → Creates 3 Pods
+
+┌─────────────────────────────────────────────────────────────┐
+│                    DEPLOYMENT                               │
+│  ┌─────────────────────────────────────────────────────────┐ │
+│  │              template: (Pod Blueprint)                  │ │
+│  │  ┌─────────────────────────────────────────────────────┐│ │
+│  │  │  spec:                                              ││ │
+│  │  │    containers:                                      ││ │
+│  │  │    - name: nginx                                    ││ │
+│  │  │      image: nginx:1.20                              ││ │
+│  │  │      ports:                                         ││ │
+│  │  │      - containerPort: 80                            ││ │
+│  │  └─────────────────────────────────────────────────────┘│ │
+│  └─────────────────────────────────────────────────────────┘ │
+└─────────────────────────────────────────────────────────────┘
+                           │ creates 3 copies
+                           ▼
+┌─────────────┐  ┌─────────────┐  ┌─────────────┐
+│   Pod 1     │  │   Pod 2     │  │   Pod 3     │
+│┌───────────┐│  │┌───────────┐│  │┌───────────┐│
+││  nginx    ││  ││  nginx    ││  ││  nginx    ││
+││container  ││  ││container  ││  ││container  ││
+││:80        ││  ││:80        ││  ││:80        ││
+│└───────────┘│  │└───────────┘│  │└───────────┘│
+└─────────────┘  └─────────────┘  └─────────────┘
+```
+
+**Deployment vs Pod Relationship:**
+
+| **Component** | **Purpose** | **Contains** |
+|---------------|-------------|--------------|
+| **Deployment** | Manages pods | Pod template + replica count |
+| **Pod Template** | Blueprint for pods | Container specifications |
+| **Pod** (actual) | Runs containers | 1 or more containers |
+| **Container** | Runs the application | nginx:1.20 image |
+
+**Result:** When you apply this Deployment, Kubernetes creates:
+1. **1 Deployment** (the manager)
+2. **1 ReplicaSet** (created automatically by Deployment)
+3. **3 Pods** (created by ReplicaSet using the template)
+4. **3 nginx containers** (1 container per pod)
 
 #### **Service** 🚪
 - **Provides stable network endpoint** for pods
