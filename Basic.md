@@ -1118,29 +1118,102 @@ graph TB
 
 #### **AKS Request Flow with Azure Integration**
 ```
-Developer Workflow in AKS:
+Developer Workflow in AKS (IDENTICAL to Self-Managed Kubernetes):
 
-1. Developer ──────────► Azure Portal/kubectl
+kubectl create deployment nginx --image=nginx
+
+1. Developer ──────────► kubectl
                             │
 2. Azure AD ──────────────► Authenticates user
                             │
-3. kubectl ───────────────► AKS API Server (Azure Managed)
+3. kubectl ───────────────► AKS API Server (Azure Managed - validates request)
                             │
 4. API Server ────────────► Validates RBAC permissions
                             │
-5. API Server ────────────► etcd (Azure Managed)
+5. API Server ────────────► etcd (Azure Managed - stores Deployment object)
                             │
-6. Scheduler ─────────────► Selects appropriate node pool
+6. Deployment Controller ─► (Azure Managed - watches etcd, sees new Deployment)
+   (part of Controller      │
+   Manager)                │
+7. Deployment Controller ─► AKS API Server: "Create ReplicaSet object"
                             │
-7. kubelet ───────────────► Pulls image from ACR
+8. API Server ────────────► etcd (Azure Managed - stores ReplicaSet object)
                             │
-8. Container Runtime ─────► Creates pod with secrets from Key Vault
+9. ReplicaSet Controller ─► (Azure Managed - watches etcd, sees new ReplicaSet)
+   (part of Controller      │
+   Manager)                │
+10. ReplicaSet Controller ► AKS API Server: "Create Pod object"
                             │
-9. kube-proxy ────────────► Configures Azure Load Balancer
+11. API Server ───────────► etcd (Azure Managed - stores Pod object - UNSCHEDULED)
                             │
-10. Azure Monitor ────────► Collects metrics and logs
+12. Scheduler ────────────► (Azure Managed - watches etcd, sees unscheduled Pod)
                             │
-11. Pod ──────────────────► Running in AKS cluster
+13. Scheduler ────────────► AKS API Server: "Update Pod with node assignment"
+                            │
+14. API Server ───────────► etcd (Azure Managed - updates Pod with node assignment)
+                            │
+15. kubelet ──────────────► (Your Node - watches etcd, sees Pod assigned to its node)
+                            │
+16. kubelet ──────────────► Container Runtime: "Pull nginx image from ACR"
+                            │
+17. Container Runtime ────► Downloads image from Azure Container Registry
+                            │
+18. kubelet ──────────────► Container Runtime: "Create container with secrets from Key Vault"
+                            │
+19. Container Runtime ────► Creates pod with Azure integrations
+                            │
+20. kubelet ──────────────► Container Runtime: "Start the container"
+                            │
+21. Container Runtime ────► Starts nginx container
+                            │
+22. kubelet ──────────────► AKS API Server: "Update Pod status to Running"
+                            │
+23. API Server ───────────► etcd (Azure Managed - updates Pod status to Running)
+                            │
+24. kube-proxy ───────────► Configures Azure Load Balancer for Services
+                            │
+25. Azure Monitor ────────► Collects metrics and logs from running pod
+                            │
+26. Pod ──────────────────► Running in AKS cluster (ready to serve traffic)
+```
+
+#### **Key Insight: AKS vs Self-Managed Flow Comparison**
+
+| **Step** | **Self-Managed Kubernetes** | **AKS (Azure Managed)** | **Same Flow?** |
+|----------|------------------------------|--------------------------|----------------|
+| **1-5** | Your API Server, Your etcd | Azure API Server, Azure etcd | ✅ Identical |
+| **6-11** | Your Controller Manager | Azure Controller Manager | ✅ Identical |
+| **12-14** | Your Scheduler | Azure Scheduler | ✅ Identical |
+| **15-23** | Your kubelet, Your runtime | Your kubelet, Your runtime | ✅ Identical |
+| **24-26** | Your networking | Azure Load Balancer integration | 🔄 Azure enhanced |
+
+**Bottom Line:** Steps 1-23 are **exactly the same**! Only Azure integrations (ACR, Key Vault, Load Balancer, Monitor) add value on top of standard Kubernetes.
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                 AZURE MANAGED (FREE)                        │
+│                                                             │
+│  Steps 1-14: Control Plane Operations                      │
+│  • API Server validates & stores objects                   │
+│  • Controllers create ReplicaSets & Pods                   │
+│  • Scheduler assigns Pods to nodes                         │
+│  • All through etcd watch pattern                          │
+│                                                             │
+│  Result: IDENTICAL to any Kubernetes cluster!              │
+└─────────────────┬───────────────────────────────────────────┘
+                  │
+                  ▼ (Same etcd watch pattern)
+┌─────────────────────────────────────────────────────────────┐
+│                   YOUR NODES                                │
+│                                                             │
+│  Steps 15-26: Data Plane Operations                        │
+│  • kubelet watches etcd (same as always)                   │
+│  • Container Runtime pulls/creates (same as always)        │
+│  • Only difference: integrates with ACR, Key Vault, etc.  │
+│                                                             │
+│  Result: Same Kubernetes + Azure cloud services!           │
+└─────────────────────────────────────────────────────────────┘
+```
 
 Azure Services Integration:
 ┌─────────────────────────────────────────────────────────────┐
