@@ -479,20 +479,64 @@ Controller Action:
 ### 3.2 Worker Node Components (The Workforce)
 
 #### **kubelet** 👷
-- **What it does:** The node agent that manages containers
-- **Think of it as:** A site manager at a construction site
+- **What it does:** The node agent that coordinates container management
+- **Think of it as:** A construction foreman who manages the work
 - **Responsibilities:**
-  - Receives instructions from API Server
-  - Pulls container images
-  - Starts/stops containers
-  - Reports node and pod status back to master
+  - Receives pod specifications from API Server
+  - **Coordinates** with Container Runtime to pull images and manage containers
+  - Monitors pod and container health
+  - Reports node and pod status back to API Server
+  - Manages pod lifecycle and resource allocation
 
 ```
-kubelet Workflow:
+kubelet Workflow (The Coordinator):
 1. API Server: "Create nginx pod on this node"
-2. kubelet: "Pulling nginx image from registry..."
-3. kubelet: "Starting container with specified resources..."
-4. kubelet: "Pod is running, reporting status to API Server"
+2. kubelet: "I need to create an nginx container"
+3. kubelet → Container Runtime: "Pull nginx image"
+4. kubelet → Container Runtime: "Create and start container"
+5. kubelet → API Server: "Pod is running, reporting status"
+```
+
+#### **Container Runtime** 🐳
+- **What it does:** Actually performs the low-level container operations
+- **Think of it as:** The construction worker who does the actual building
+- **Options:** Docker, containerd, CRI-O, gVisor
+- **Responsibilities:**
+  - **Actually pulls** container images from registries
+  - **Actually creates** containers (filesystem, networking, isolation)
+  - **Actually starts/stops** containers and manages processes
+  - Provides container isolation and security
+
+```
+Container Runtime Workflow (The Worker):
+1. kubelet: "Pull nginx:latest image"
+2. Container Runtime: Downloads image from registry
+3. kubelet: "Create container from this image"
+4. Container Runtime: Sets up container filesystem, network, etc.
+5. kubelet: "Start the container"
+6. Container Runtime: Starts nginx process inside container
+```
+
+#### **kubelet ↔ Container Runtime Relationship**
+```
+┌─────────────────────────────────────────┐
+│            kubelet (Manager)            │
+│                                         │
+│  • Receives pod specs                   │
+│  • Manages pod lifecycle               │
+│  • Coordinates container operations    │
+│  • Reports status                      │
+└──────────────┬──────────────────────────┘
+               │ CRI (Container Runtime Interface)
+               ▼
+┌─────────────────────────────────────────┐
+│       Container Runtime (Worker)        │
+│                                         │
+│  • Pulls images                        │
+│  • Creates containers                  │
+│  • Starts/stops containers             │
+│  • Manages container processes         │
+└─────────────────────────────────────────┘
 ```
 
 #### **kube-proxy** 🌐
@@ -507,14 +551,6 @@ kubelet Workflow:
 Traffic Flow Example:
 External Request → kube-proxy → Load Balance → nginx-pod-1, nginx-pod-2, or nginx-pod-3
 ```
-
-#### **Container Runtime** 🐳
-- **What it does:** Actually runs the containers
-- **Options:** Docker, containerd, CRI-O
-- **Responsibilities:**
-  - Pulls container images
-  - Creates and manages containers
-  - Provides container isolation
 
 ### 3.3 Kubernetes Objects (What You Work With)
 
