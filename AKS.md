@@ -855,6 +855,280 @@ Each microservice in your workspace (`C:\AI-Services\`) has its own deployment m
 
 **Terraform just creates the playground; your microservice YAML files create the actual game!**
 
+#### **From Study Examples to Real Production - YAML Evolution**
+
+**Remember our e-commerce example from studying?**
+```yaml
+# What we studied (Raw Kubernetes YAML):
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-backend
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: api-backend
+  template:
+    metadata:
+      labels:
+        app: api-backend
+    spec:
+      containers:
+      - name: api
+        image: myregistry.azurecr.io/ecommerce-api:v1.2.0
+        ports:
+        - containerPort: 8080
+        env:
+        - name: DB_HOST
+          value: mysql
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-service
+spec:
+  selector:
+    app: api-backend
+  ports:
+  - port: 8080
+    targetPort: 8080
+```
+
+**What you see in production (Harness Templates + Values):**
+
+**🔄 Evolution: Raw YAML → Harness Templates → Values Files**
+
+**1. Raw Kubernetes YAML (What we studied):**
+```yaml
+# Direct YAML - hardcoded values, manual management
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: medical-record-api        # Hardcoded name
+spec:
+  replicas: 3                     # Hardcoded replica count
+  containers:
+  - image: myregistry.azurecr.io/api:v1.2.0  # Hardcoded image
+    env:
+    - name: DB_HOST
+      value: mysql                # Hardcoded database host
+```
+
+**2. Harness Templates (Enterprise Pattern):**
+```yaml
+# Template with variables - reusable across environments
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Values.service.name }}-{{ .Values.environment }}
+spec:
+  replicas: {{ .Values.container.replicas }}
+  containers:
+  - image: {{ .Values.image.repository }}:{{ .Values.image.tag }}
+    env:
+    - name: DB_HOST
+      value: {{ .Values.database.host }}
+```
+
+**3. Values Files (Configuration Separation):**
+```yaml
+# values.yaml - Configuration separated from templates
+service:
+  name: clientpatient-api
+  enabled: true
+
+container:
+  replicas: 3
+  readiness:
+    probe_path: /api/v1/ping
+
+image:
+  repository: sharedacrprodusc01.azurecr.io/covetrus/cirrus-clientpatient-microservice/api
+  tag: latest
+
+database:
+  host: clientpatient-db-service
+
+ingress:
+  routes:
+    primary:
+      enabled: true
+      path: /pims/clientpatient-api/
+```
+
+### **Breaking Down Cirrus-ClientPatient-Microservice Files:**
+
+**File Structure in `.harness/`:**
+```
+C:\AI-Services\Cirrus-ClientPatient-Microservice1\API\ClientPatientAPI\.harness\
+├── values.yaml                 # 🎛️ Configuration (like our raw YAML values)
+├── service\
+│   └── clientpatient_api.yaml  # 📋 Harness service definition
+├── overrides\                  # 🔧 Environment-specific tweaks
+├── common.tfvars              # 🏗️ Infrastructure variables
+└── README.md                   # 📖 Documentation
+```
+
+#### **1. values.yaml - The Heart of Configuration**
+**Purpose:** Replaces all the hardcoded values from our study examples
+
+```yaml
+# From Our Study Example:
+# env:
+# - name: DB_HOST
+#   value: mysql                    # Hardcoded!
+
+# Production Pattern in values.yaml:
+env:
+  config:
+    OutboxSettings__PublisherEnabled: false  # Configurable!
+    ElasticPoolName: "DeadPool"             # Environment-specific!
+    http20Enabled: true                     # Feature flags!
+  secrets:                                  # Secure secret management
+    EvetClient__ApiKey: <+secrets.getValue("dev-eVetACL-ApiKey")>
+
+# From Our Study Example:
+# replicas: 3                      # Hardcoded!
+
+# Production Pattern:
+container:
+  # replicas: 2                    # Configurable per environment
+  readiness:
+    probe_path: /api/v1/ping       # Health check endpoint
+
+# From Our Study Example:
+# ports:
+# - port: 8080                     # Hardcoded!
+
+# Production Pattern:  
+service:
+  enabled: true                    # Can disable for testing
+  # target_port: 8080             # Configurable
+
+# From Our Study Example:
+# type: LoadBalancer               # Static exposure
+
+# Production Pattern:
+ingress:
+  routes:
+    primary:
+      enabled: true                # Can enable/disable external access
+      path: /pims/clientpatient-api/  # Configurable path
+```
+
+#### **2. service/clientpatient_api.yaml - Harness Service Definition**
+**Purpose:** Tells Harness HOW to deploy (like our Deployment YAML structure)
+
+```yaml
+service:
+  name: clientpatient-api          # Service identifier in Harness
+  identifier: clientpatientapi     # Unique ID for pipelines
+  orgIdentifier: Pulse             # Organization in Harness
+  projectIdentifier: cirrusclientpatient  # Project grouping
+  serviceDefinition:
+    spec:
+      artifacts:                   # Where to get container images
+        primary:
+          sources:
+            - spec:
+                registry: sharedacrprodusc01               # Azure Container Registry
+                repository: covetrus/cirrus-clientpatient-microservice/api  # Image path
+                tag: <+input>        # Tag selected at deployment time
+              identifier: az_acr
+              type: Acr             # Azure Container Registry type
+```
+
+#### **3. Comparison: Study vs Production**
+
+**Our E-commerce Study Example:**
+```yaml
+# Single YAML file with everything hardcoded
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-backend              # Fixed name
+spec:
+  replicas: 3                    # Fixed replicas
+  template:
+    spec:
+      containers:
+      - name: api
+        image: myregistry.azurecr.io/ecommerce-api:v1.2.0  # Fixed image
+        env:
+        - name: DB_HOST
+          value: mysql           # Fixed database
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-service              # Fixed service name
+spec:
+  ports:
+  - port: 8080                   # Fixed port
+```
+
+**Production ClientPatient Pattern:**
+```yaml
+# values.yaml (Configuration Layer)
+pulse:
+  componentType: api             # Service type
+
+service:
+  enabled: true                  # Configurable enable/disable
+
+container:
+  readiness:
+    probe_path: /api/v1/ping     # Configurable health check
+
+ingress:
+  routes:
+    primary:
+      enabled: true              # Configurable external access
+      path: /pims/clientpatient-api/  # Configurable path
+
+env:
+  config:                        # Configurable environment variables
+    OutboxSettings__PublisherEnabled: false
+    ElasticPoolName: "DeadPool"
+```
+
+#### **4. Why This Evolution?**
+
+**Problems with Raw YAML (Our Study Approach):**
+- ❌ **Hardcoded values**: Can't reuse across environments
+- ❌ **Manual management**: Error-prone deployments
+- ❌ **No secrets management**: Passwords in plain text
+- ❌ **No version control**: Difficult to track changes
+
+**Benefits of Harness Pattern (Production Approach):**
+- ✅ **Environment flexibility**: Same template, different values
+- ✅ **Automated deployments**: Pipeline-driven releases
+- ✅ **Secret management**: Secure credential handling
+- ✅ **Rollback capability**: Easy to revert bad deployments
+- ✅ **Audit trail**: Who deployed what, when
+
+#### **5. Putting It All Together**
+
+**Your Dynatrace Observations Make Sense Now:**
+```
+Study Example Result:
+└── api-backend (Deployment)
+    └── api-service (Service)
+
+Production Result:
+└── dev-clientpatient-api-deployment (Deployment from values.yaml)
+    ├── dev-clientpatient-api-svc (ClusterIP Service from service.enabled: true)
+    └── dev-clientpatient-api-primary (Kong Ingress from ingress.routes.primary)
+```
+
+**The Harness files are essentially the "production-ready" version of our study YAML examples, with enterprise features like:**
+- Configuration management
+- Multi-environment support
+- Secret management
+- Automated deployments
+- Rollback capabilities
+
 ---
 
 ## What We Studied vs What You're Seeing
