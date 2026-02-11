@@ -128,12 +128,33 @@ API Server (The ONLY component you directly access)
 ├── Controller Manager (manages cluster state)
 ├── etcd (stores all cluster data)
 └── Other control plane components
-
-When you run: kubectl get pods
-├── Your workstation → VPN → Private endpoint → API Server
-├── API Server queries → etcd (for pod data)
-└── API Server returns → pod list to you
 ```
+
+**When You Run kubectl Commands:**
+
+```bash
+kubectl get pods
+# This goes to → API Server (via the private endpoint)
+# API Server talks to → etcd (to get pod data)
+# API Server returns → pod information to you
+
+kubectl create deployment my-app --image=nginx
+# This goes to → API Server (via the private endpoint)
+# API Server stores → deployment spec in etcd
+# API Server notifies → Controller Manager
+# Controller Manager creates → ReplicaSet
+# Scheduler assigns → pods to nodes
+```
+
+**Step-by-Step Flow Example:**
+```
+When you run: kubectl get pods
+
+Step 1: Your workstation → (via GlobalProtect VPN)
+Step 2: Private DNS resolves → 10.62.0.4 (DEV cluster)
+Step 3: Private endpoint → API Server
+Step 4: API Server queries → etcd (for pod data)
+Step 5: API Server returns → pod list to you
 ```
 
 **From Our Original Study:**
