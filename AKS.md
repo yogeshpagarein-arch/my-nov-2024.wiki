@@ -639,106 +639,163 @@ private_endpoint_subnet_id = "/subscriptions/.../subnets/prod-private-endpoints"
 
 ### **Application Deployment - Separate from Infrastructure**
 
-#### **Where Your YAML/Deployment Objects Live:**
+#### **Real Production Example: Cirrus-ClientPatient-Microservice**
 
-**Pulse Microservices Repositories:**
+Based on your Dynatrace observations and the actual `Cirrus-ClientPatient-Microservice1` structure:
+
+**What You See in Dynatrace:**
 ```
-Your Workspace Structure:
-C:\AI-Services\
-├── Cirrus-MedicalRecord-Microservice/
-│   ├── API/
-│   │   ├── deploy/
-│   │   │   ├── deployment.yaml      # Kubernetes Deployment
-│   │   │   ├── service.yaml         # Kubernetes Service
-│   │   │   ├── ingress.yaml         # Kubernetes Ingress
-│   │   │   └── configmap.yaml       # Application config
-│   │   └── src/                     # Application code
-│   ├── BFF/
-│   └── FrontEnd/
-│
-├── Cirrus-Settings-Microservice/
-│   ├── API/deploy/                  # Same structure
-│   ├── BFF/deploy/
-│   └── ...
-│
-└── platform-infrastructure/         # ONLY cluster creation
-    └── azure/k8s-cluster-infra/     # NO application deployments
+Namespace: dev-cirrus-clientpatient
+
+Workloads:
+├── dev-clientpatient-api-deployment (Deployment object - creates pods)
+├── dev-clientpatient-api-primary (Service/Ingress endpoint)
+└── dev-clientpatient-api-svc (ClusterIP Service - internal communication)
 ```
 
-#### **Two-Phase Deployment Process:**
-
-**Phase 1: Infrastructure (Terraform) - Creates Empty Cluster**
-```hcl
-# This creates the cluster but NO applications
-resource "azurerm_kubernetes_cluster" "pulse_cluster" {
-  # Creates nodes, networking, security
-  # Result: Empty cluster ready for applications
-}
+**Where Your YAML/Deployment Objects Live:**
+```
+C:\AI-Services\Cirrus-ClientPatient-Microservice1\
+├── API\
+│   └── ClientPatientAPI\
+│       └── .harness\                    # Application deployment config
+│           ├── values.yaml              # Helm values (Kubernetes config)
+│           ├── service\
+│           │   └── clientpatient_api.yaml   # Harness service definition
+│           └── overrides\               # Environment-specific overrides
+├── .harness\                           # Root-level pipeline orchestration
+└── platform-infrastructure\           # ONLY cluster creation (separate repo)
 ```
 
-**Phase 2: Application Deployment (YAML/Helm) - Deploys Your Apps**
+**Production YAML Configuration (from values.yaml):**
 ```yaml
-# Example: Cirrus-MedicalRecord-Microservice/API/deploy/deployment.yaml
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: medical-record-api
-  namespace: medical-record
-spec:
-  replicas: 3
-  selector:
-    matchLabels:
-      app: medical-record-api
-  template:
-    metadata:
-      labels:
-        app: medical-record-api
-    spec:
-      containers:
-      - name: api
-        image: acr.azurecr.io/pulse/medical-record-api:latest
-        ports:
-        - containerPort: 80
-        env:
-        - name: ConnectionStrings__DefaultConnection
-          valueFrom:
-            secretKeyRef:
-              name: medical-record-secrets
-              key: db-connection
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: medical-record-api-service
-  namespace: medical-record
-spec:
-  selector:
-    app: medical-record-api
-  ports:
-  - port: 80
-    targetPort: 80
-  type: ClusterIP
----
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: medical-record-api-ingress
-  namespace: medical-record
-  annotations:
-    kubernetes.io/ingress.class: "kong"
-spec:
-  rules:
-  - host: api.dev.core.covetrus.com
-    http:
-      paths:
-      - path: /medical-record
-        pathType: Prefix
-        backend:
-          service:
-            name: medical-record-api-service
-            port:
-              number: 80
+# Real configuration from Cirrus-ClientPatient-Microservice1
+pulse:
+  componentType: api
+
+# Service Mesh Integration (Advanced networking)
+mesh:
+  enabled: true
+  traffic_permission:
+    allowed_services:
+      - clientpatient-client-stateconsumer
+
+# Kubernetes Service (ClusterIP for internal communication)
+service:
+  enabled: true
+  # target_port: 8080 (default)
+
+# External Access via Kong Gateway (Enhanced LoadBalancer)
+ingress:
+  routes:
+    primary:
+      enabled: true
+      path: /pims/clientpatient-api/    # External route path
+
+# Container Configuration
+container:
+  readiness:
+    probe_path: /api/v1/ping          # Health check endpoint
+
+# Environment Variables
+env:
+  config:
+    OutboxSettings__PublisherEnabled: false
+    ElasticPoolName: "DeadPool"
+    http20Enabled: true
+  secrets:
+    EvetClient__ApiKey: <+secrets.getValue("dev-eVetACL-ApiKey")>
 ```
+
+**Why Two Harness Directories?**
+
+**Root `.harness/` (Microservice Level):**
+- **Pipeline Orchestration**: Coordinates deployment of multiple components
+- **Cross-component Dependencies**: API → BFF → FrontEnd deployment order
+- **Infrastructure Integration**: Links to cluster infrastructure
+- **Multi-environment Promotion**: DEV → QA → INT → PROD workflows
+
+**API `.harness/` (Component Level):**
+- **Component-specific Configuration**: API container settings, health checks
+- **Service Definition**: Kubernetes Service, Ingress, ConfigMaps
+- **Environment Overrides**: Different settings per environment
+- **Artifact Management**: Container image versions and registries
+
+```
+Deployment Hierarchy:
+┌─────────────────────────────────────────────────────────────────┐
+│ Root .harness/ (Microservice Orchestration)                     │
+│  ├── Coordinates API + BFF + FrontEnd deployment               │
+│  ├── Manages environment promotion                             │
+│  └── Handles cross-service dependencies                        │
+└─────────────────────────────────────────────────────────────────┘
+                              ↓
+┌─────────────────────────────────────────────────────────────────┐
+│ API/.harness/ (Component Configuration)                         │
+│  ├── Kubernetes Service: ClusterIP for internal communication  │
+│  ├── Kong Ingress: /pims/clientpatient-api/ for external access│
+│  ├── Service Mesh: Traffic permissions and security            │
+│  └── Container: Health checks, environment variables           │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+#### **Service Exposure Pattern - Exactly What You're Seeing:**
+
+Your observation is **100% correct**! This matches the pattern we studied:
+
+**Internal Communication (ClusterIP):**
+```yaml
+# dev-clientpatient-api-svc (what you see in Dynatrace)
+service:
+  enabled: true                    # Creates ClusterIP service
+  # Allows other pods to call: http://dev-clientpatient-api-svc:8080
+```
+
+**External Access (Kong Gateway - Enhanced LoadBalancer):**
+```yaml
+# dev-clientpatient-api-primary (what you see in Dynatrace) 
+ingress:
+  routes:
+    primary:
+      enabled: true
+      path: /pims/clientpatient-api/
+      # External access: https://api.dev.core.covetrus.com/pims/clientpatient-api/
+```
+
+**Same Pods, Different Access Methods:**
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                    Same C# API Pods                             │
+│  ├── Container: covetrus/cirrus-clientpatient-microservice/api  │
+│  ├── Replicas: Multiple pods for high availability              │
+│  └── Health Check: /api/v1/ping                                │
+└─────────────────────────────────────────────────────────────────┘
+                              ↑
+          ┌───────────────────────────────────────┐
+          │                                       │
+    ┌─────────────────┐                 ┌─────────────────┐
+    │ ClusterIP       │                 │ Kong Ingress    │
+    │ Service         │                 │ (LoadBalancer   │
+    │                 │                 │ + Auth)         │
+    │ Internal:       │                 │ External:       │
+    │ Other pods →    │                 │ Internet →      │
+    │ api-svc:8080    │                 │ /pims/client... │
+    └─────────────────┘                 └─────────────────┘
+```
+
+**From Our Study vs Production Reality:**
+```yaml
+# What we learned (basic pattern):
+LoadBalancer: "Direct external access"
+ClusterIP: "Internal cluster communication"
+
+# What you see in production (enterprise pattern):
+Kong Gateway: "LoadBalancer + Authentication + Routing + Rate Limiting"
+ClusterIP: "Internal service-to-service communication" 
+Service Mesh: "Advanced internal communication with security policies"
+```
+
+**This is exactly the pattern we studied, but with enterprise enhancements!**
 
 #### **Application Deployment Methods:**
 
