@@ -97,66 +97,6 @@ Control Plane Components (Azure Managed - NOT in System Pool):
 │ Management      │ Fully managed by Azure              │
 └─────────────────┴──────────────────────────────────────┘
 
-🔐 **Private Endpoint Access Pattern:**
-Each cluster has ONE management endpoint (API Server gateway):
-
-┌─────────────────────────────────────────────────────────────────┐
-│                     Management Endpoints                        │
-├─────────────────────────────────────────────────────────────────┤
-│ DEV     │ 10.62.0.4      │ k8s-aks-dev-us-c01-pr-f44fv32n...   │
-│ QA      │ 10.62.128.4    │ k8s-aks-qa-us-c01-pr-fhyr8ude...    │
-│ INT-PR  │ 10.63.0.4      │ k8s-aks-int-us-c01-pr-g08iorb4...   │
-│ INT-FA  │ 10.63.128.4    │ k8s-aks-int-us-c01-fa-9433b2jo...   │
-│ PROD-PR │ 10.64.0.4      │ k8s-aks-prod-us-c01-pr-5eg1lrw3...  │
-│ PROD-FA │ 10.65.0.4      │ k8s-aks-prod-us-c01-fa-whcu65f9...  │
-│ SH-INT  │ 10.66.8.4      │ shared-aks-int-us-c01-pr-b42cevr2...│
-│ SH-PROD │ 10.66.16.4     │ shared-aks-prod-us-c01-pr-gibr10k4..│
-└─────────────────────────────────────────────────────────────────┘
-
-**Why Called "Management Endpoint"?**
-- **Purpose**: Manages/controls the entire cluster
-- **Gateway**: Single entry point to ALL Control Plane operations
-- **What flows through it**: kubectl commands, API calls, cluster administration
-
-**What Each DNS Entry Actually Points To:**
-```
-DNS Entry: k8s-aks-dev-us-c01-pr-f44fv32n.84c916f8.privatelink...
-    ↓
-API Server (The ONLY component you directly access)
-    ↓ (Internal Azure communication - invisible to you)
-├── Scheduler (schedules pods to nodes)
-├── Controller Manager (manages cluster state)
-├── etcd (stores all cluster data)
-└── Other control plane components
-```
-
-**When You Run kubectl Commands:**
-
-```bash
-kubectl get pods
-# This goes to → API Server (via the private endpoint)
-# API Server talks to → etcd (to get pod data)
-# API Server returns → pod information to you
-
-kubectl create deployment my-app --image=nginx
-# This goes to → API Server (via the private endpoint)
-# API Server stores → deployment spec in etcd
-# API Server notifies → Controller Manager
-# Controller Manager creates → ReplicaSet
-# Scheduler assigns → pods to nodes
-```
-
-**Step-by-Step Flow Example:**
-```
-When you run: kubectl get pods
-
-Step 1: Your workstation → (via GlobalProtect VPN)
-Step 2: Private DNS resolves → 10.62.0.4 (DEV cluster)
-Step 3: Private endpoint → API Server
-Step 4: API Server queries → etcd (for pod data)
-Step 5: API Server returns → pod list to you
-```
-
 **From Our Original Study:**
 ```yaml
 # What we learned:
@@ -261,6 +201,71 @@ resource "azurerm_kubernetes_cluster_node_pool" "user" {
 
 This connects directly to what we learned about **Infrastructure as Code** patterns in our original study!
 
+---
+
+## 🔐 **Cluster Access via Private Endpoints & VPN**
+
+### **Private Endpoint Architecture**
+
+Each cluster has ONE management endpoint (API Server gateway):
+
+┌─────────────────────────────────────────────────────────────────┐
+│                     Management Endpoints                        │
+├─────────────────────────────────────────────────────────────────┤
+│ DEV     │ 10.62.0.4      │ k8s-aks-dev-us-c01-pr-f44fv32n...   │
+│ QA      │ 10.62.128.4    │ k8s-aks-qa-us-c01-pr-fhyr8ude...    │
+│ INT-PR  │ 10.63.0.4      │ k8s-aks-int-us-c01-pr-g08iorb4...   │
+│ INT-FA  │ 10.63.128.4    │ k8s-aks-int-us-c01-fa-9433b2jo...   │
+│ PROD-PR │ 10.64.0.4      │ k8s-aks-prod-us-c01-pr-5eg1lrw3...  │
+│ PROD-FA │ 10.65.0.4      │ k8s-aks-prod-us-c01-fa-whcu65f9...  │
+│ SH-INT  │ 10.66.8.4      │ shared-aks-int-us-c01-pr-b42cevr2...│
+│ SH-PROD │ 10.66.16.4     │ shared-aks-prod-us-c01-pr-gibr10k4..│
+└─────────────────────────────────────────────────────────────────┘
+
+### **Why Called "Management Endpoint"?**
+- **Purpose**: Manages/controls the entire cluster
+- **Gateway**: Single entry point to ALL Control Plane operations
+- **What flows through it**: kubectl commands, API calls, cluster administration
+
+### **What Each DNS Entry Actually Points To:**
+```
+DNS Entry: k8s-aks-dev-us-c01-pr-f44fv32n.84c916f8.privatelink...
+    ↓
+API Server (The ONLY component you directly access)
+    ↓ (Internal Azure communication - invisible to you)
+├── Scheduler (schedules pods to nodes)
+├── Controller Manager (manages cluster state)
+├── etcd (stores all cluster data)
+└── Other control plane components
+```
+
+### **When You Run kubectl Commands:**
+
+```bash
+kubectl get pods
+# This goes to → API Server (via the private endpoint)
+# API Server talks to → etcd (to get pod data)
+# API Server returns → pod information to you
+
+kubectl create deployment my-app --image=nginx
+# This goes to → API Server (via the private endpoint)
+# API Server stores → deployment spec in etcd
+# API Server notifies → Controller Manager
+# Controller Manager creates → ReplicaSet
+# Scheduler assigns → pods to nodes
+```
+
+### **Step-by-Step Flow Example:**
+```
+When you run: kubectl get pods
+
+Step 1: Your workstation → (via GlobalProtect VPN)
+Step 2: Private DNS resolves → 10.62.0.4 (DEV cluster)
+Step 3: Private endpoint → API Server
+Step 4: API Server queries → etcd (for pod data)
+Step 5: API Server returns → pod list to you
+```
+
 ### 🔑 **Security & Access Control Deep Dive**
 
 #### **Why Private Clusters & VPN Access?**
@@ -349,6 +354,254 @@ Response back to you:
 - **RBAC**: Enterprise-grade permissions vs basic authentication
 
 This security model ensures that cluster management is as secure as accessing any other corporate system!
+
+---
+
+## 🏗️ **Terraform Infrastructure Implementation**
+
+### **Repository Structure Deep Dive**
+
+The complete cluster infrastructure is defined using **Terraform** in the `platform-infrastructure` repository:
+
+```
+C:\AI-Services\platform-infrastructure
+├── azure/
+│   └── k8s-cluster-infra/           # AKS cluster definitions
+│       ├── main.tf                  # Primary resource definitions
+│       ├── variables.tf             # Input variables
+│       ├── terraform.tf             # Terraform & provider config
+│       ├── outputs.tf               # Export values
+│       ├── data.tf                  # Data source lookups
+│       ├── locals.tf                # Computed local values
+│       │
+│       ├── tfvars/                  # Environment-specific values
+│       │   ├── dev-core.tfvars      # DEV environment
+│       │   ├── qa-core.tfvars       # QA environment
+│       │   ├── int-core.tfvars      # INT Primary
+│       │   ├── int-fa.tfvars        # INT Failover
+│       │   ├── prod-core.tfvars     # PROD Primary
+│       │   ├── prod-fa.tfvars       # PROD Failover
+│       │   ├── shared-int.tfvars    # Shared INT
+│       │   └── shared-prod.tfvars   # Shared PROD
+│       │
+│       └── backend/                 # Terraform state config
+│           ├── dev-core.tfbackend   # DEV state location
+│           ├── qa-core.tfbackend    # QA state location
+│           ├── int-core.tfbackend   # INT Primary state
+│           ├── int-fa.tfbackend     # INT Failover state
+│           ├── prod-core.tfbackend  # PROD Primary state
+│           ├── prod-fa.tfbackend    # PROD Failover state
+│           ├── shared-int.tfbackend # Shared INT state
+│           └── shared-prod.tfbackend# Shared PROD state
+└── .harness/                        # Harness CI/CD pipelines
+    └── Azure-K8S/                   # Deployment automation
+```
+
+### **Terraform File Breakdown**
+
+#### **main.tf - Primary Infrastructure**
+```hcl
+# AKS Cluster Definition
+resource "azurerm_kubernetes_cluster" "pulse_cluster" {
+  name                = var.cluster_name
+  location           = var.location
+  resource_group_name = var.resource_group_name
+  dns_prefix         = var.dns_prefix
+
+  # System Node Pool (Azure Managed)
+  default_node_pool {
+    name                = "system"
+    node_count         = var.system_node_count
+    vm_size           = var.system_vm_size
+    type              = "SystemPool"
+    availability_zones = var.availability_zones
+    
+    # Ensure system components only
+    only_critical_addons_enabled = true
+  }
+
+  # Azure AD Integration
+  azure_active_directory_role_based_access_control {
+    managed                = true
+    admin_group_object_ids = var.admin_group_object_ids
+    azure_rbac_enabled     = true
+  }
+
+  # Private Cluster Configuration
+  private_cluster_enabled             = true
+  private_cluster_public_fqdn_enabled = false
+  private_dns_zone_id                = var.private_dns_zone_id
+
+  # Network Configuration
+  network_profile {
+    network_plugin    = "azure"
+    network_policy    = "azure"
+    dns_service_ip    = var.dns_service_ip
+    service_cidr      = var.service_cidr
+  }
+
+  identity {
+    type = "SystemAssigned"
+  }
+
+  tags = local.common_tags
+}
+
+# User Node Pool (Spot.io Managed)
+resource "azurerm_kubernetes_cluster_node_pool" "user_pool" {
+  name                  = "user"
+  kubernetes_cluster_id = azurerm_kubernetes_cluster.pulse_cluster.id
+  vm_size              = var.user_vm_size
+  node_count           = var.user_node_count
+  availability_zones   = var.availability_zones
+
+  # Spot.io Integration Labels
+  node_labels = {
+    "spotinst.io/node-lifecycle" = "spot"
+    "covetrus.com/pool-type"     = "user"
+    "covetrus.com/workload"      = "pulse-microservices"
+  }
+
+  # Taints for workload isolation
+  node_taints = var.user_node_taints
+
+  tags = local.common_tags
+}
+
+# Private Endpoint for API Server
+resource "azurerm_private_endpoint" "aks_api" {
+  name                = "${var.cluster_name}-api-endpoint"
+  location           = var.location
+  resource_group_name = var.resource_group_name
+  subnet_id          = var.private_endpoint_subnet_id
+
+  private_service_connection {
+    name                           = "${var.cluster_name}-api-connection"
+    private_connection_resource_id = azurerm_kubernetes_cluster.pulse_cluster.id
+    subresource_names             = ["management"]
+    is_manual_connection          = false
+  }
+
+  tags = local.common_tags
+}
+```
+
+#### **variables.tf - Configuration Parameters**
+```hcl
+# Cluster Configuration
+variable "cluster_name" {
+  description = "Name of the AKS cluster"
+  type        = string
+  validation {
+    condition     = can(regex("^k8s-aks-[a-z]+-us-c01-(pr|fa)$", var.cluster_name))
+    error_message = "Cluster name must follow pattern: k8s-aks-{env}-us-c01-{pr|fa}"
+  }
+}
+
+variable "environment" {
+  description = "Environment name (dev, qa, int, prod)"
+  type        = string
+  validation {
+    condition     = contains(["dev", "qa", "int", "prod"], var.environment)
+    error_message = "Environment must be one of: dev, qa, int, prod"
+  }
+}
+
+# System Pool Configuration
+variable "system_node_count" {
+  description = "Number of nodes in system pool"
+  type        = number
+  default     = 2
+  validation {
+    condition     = var.system_node_count >= 1 && var.system_node_count <= 5
+    error_message = "System node count must be between 1 and 5"
+  }
+}
+
+variable "system_vm_size" {
+  description = "VM size for system nodes"
+  type        = string
+  default     = "Standard_D2s_v3"
+}
+
+# User Pool Configuration  
+variable "user_node_count" {
+  description = "Initial number of nodes in user pool"
+  type        = number
+  default     = 3
+}
+
+variable "user_vm_size" {
+  description = "VM size for user nodes"
+  type        = string
+  default     = "Standard_D4s_v3"
+}
+
+variable "user_node_taints" {
+  description = "Taints for user node pool"
+  type        = list(string)
+  default     = ["covetrus.com/user-workloads:NoSchedule"]
+}
+
+# Security & Networking
+variable "admin_group_object_ids" {
+  description = "Azure AD group IDs for cluster admins"
+  type        = list(string)
+  sensitive   = true
+}
+
+variable "private_dns_zone_id" {
+  description = "Private DNS zone for cluster"
+  type        = string
+}
+
+variable "private_endpoint_subnet_id" {
+  description = "Subnet for private endpoints"
+  type        = string
+}
+```
+
+#### **Environment-Specific tfvars Examples**
+
+**dev-core.tfvars:**
+```hcl
+cluster_name                = "k8s-aks-dev-us-c01-pr"
+environment                = "dev"
+location                   = "Central US"
+resource_group_name        = "k8s-rg-dev-us-c01-pr"
+dns_prefix                 = "k8s-dev-c01"
+
+# Smaller configuration for dev
+system_node_count          = 1
+system_vm_size             = "Standard_B2s"
+user_node_count           = 2
+user_vm_size              = "Standard_D2s_v3"
+
+# Security
+admin_group_object_ids     = ["12345678-1234-1234-1234-123456789abc"]
+private_dns_zone_id        = "/subscriptions/.../privateDnsZones/dev.privatelink.centralus.azmk8s.io"
+private_endpoint_subnet_id = "/subscriptions/.../subnets/dev-private-endpoints"
+```
+
+**prod-core.tfvars:**
+```hcl
+cluster_name                = "k8s-aks-prod-us-c01-pr"
+environment                = "prod"
+location                   = "Central US"
+resource_group_name        = "k8s-rg-prod-us-c01-pr"
+dns_prefix                 = "k8s-prod-c01"
+
+# Production-grade configuration
+system_node_count          = 3
+system_vm_size             = "Standard_D2s_v3"
+user_node_count           = 5
+user_vm_size              = "Standard_D4s_v3"
+
+# Enhanced security for production
+admin_group_object_ids     = ["87654321-4321-4321-4321-cba987654321"]
+private_dns_zone_id        = "/subscriptions/.../privateDnsZones/prod.privatelink.centralus.azmk8s.io"
+private_endpoint_subnet_id = "/subscriptions/.../subnets/prod-private-endpoints"
+```
 
 ---
 
