@@ -461,6 +461,75 @@ Azure Function Pod → (Mesh Permission Check) → ClientPatient API Pod
 - Requires MeshTrafficPermission resources
 ```
 
+#### **🔗 ClusterIP Service + Service Mesh Integration**
+
+**Yes, ClusterIP services ARE controlled by mesh! Here's exactly how:**
+
+**Traditional ClusterIP (No Mesh):**
+```
+Azure Function Pod → ClusterIP Service → ClientPatient API Pod
+                      ↑ Simple load balancing
+```
+
+**ClusterIP with Service Mesh:**
+```
+Azure Function Pod → [Mesh Sidecar] → ClusterIP Service → [Mesh Sidecar] → ClientPatient API Pod
+                            ↑                                     ↑
+                    Permission Check                    Permission Enforcement
+```
+
+**What This Means for Your ClientPatient Service:**
+
+```yaml
+# Your actual service configuration
+service:
+  enabled: true
+  # Creates: dev-clientpatient-api-svc (ClusterIP)
+
+# Your mesh configuration  
+mesh:
+  enabled: true
+  traffic_permission:
+    allowed_services:
+      - clientpatient-client-stateconsumer
+```
+
+**Traffic Flow Analysis:**
+
+**1. Azure Function Calls ClusterIP Service:**
+```bash
+# From Azure Function pod:
+curl http://dev-clientpatient-api-svc.dev-cirrus-clientpatient.svc.cluster.local/api/v1/ping
+
+# What happens:
+1. Function's mesh sidecar intercepts the call
+2. Sidecar checks: "Am I allowed to call this service?"
+3. Mesh checks MeshTrafficPermission: "clientpatient-client-stateconsumer" ✅ ALLOWED
+4. Call proceeds to ClusterIP service
+5. ClusterIP routes to ClientPatient API pod
+6. ClientPatient pod's mesh sidecar accepts the call (permission verified)
+```
+
+**2. Unauthorized Service Calls ClusterIP Service:**
+```bash
+# From any other pod:
+curl http://dev-clientpatient-api-svc.dev-cirrus-clientpatient.svc.cluster.local/api/v1/ping
+
+# What happens:
+1. Pod's mesh sidecar intercepts the call
+2. Sidecar checks: "Am I allowed to call this service?"
+3. Mesh checks MeshTrafficPermission: NOT in allowed_services ❌ BLOCKED
+4. Call is rejected BEFORE reaching ClusterIP service
+5. Returns 403/500 error
+```
+
+**Key Points:**
+- **ClusterIP service itself is NOT mesh-aware** (it's just a Kubernetes service)
+- **Mesh sidecars control access TO the ClusterIP service**
+- **Permission check happens BEFORE traffic reaches the service**
+- **Service discovery still works** (DNS resolution of service names)
+- **Load balancing still works** (ClusterIP distributes to healthy pods)
+
 #### **🔍 Debugging Mesh in Production**
 
 **Check if ClientPatient API has mesh enabled:**
