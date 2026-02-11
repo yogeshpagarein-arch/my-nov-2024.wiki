@@ -310,16 +310,360 @@ Security Layers:
 └─────────────────────────────────────────────────────────────┘
 ```
 
-#### **Access Process Step-by-Step:**
+---
 
-**1. DNS Resolution Setup:**
-```bash
-# Add to C:\Windows\System32\drivers\etc\hosts
-10.62.0.4 k8s-aks-dev-us-c01-pr-f44fv32n.84c916f8.privatelink.centralus.azmk8s.io
-# This maps the cluster's private IP to its management endpoint
+## 🕸️ **Service Mesh Architecture & Implementation**
+
+### **Service Mesh Fundamentals**
+
+#### **🤔 What is a Service Mesh?**
+
+A **Service Mesh** is like a **security and communication layer** that sits between all your services in Kubernetes. Think of it as a "smart network" that controls how services talk to each other.
+
+**Traditional Kubernetes (No Mesh):**
+```
+Service A → Direct Network Call → Service B
 ```
 
-**2. Authentication Flow:**
+**With Service Mesh:**
+```
+Service A → [Mesh Proxy] → [Permission Check] → [Mesh Proxy] → Service B
+                ↑                                        ↑
+         Sidecar Container                        Sidecar Container
+```
+
+#### **🏗️ How Mesh Works in Practice**
+
+**Each Pod Gets a "Sidecar" Container:**
+```
+Your Pod:
+┌─────────────────────────────────────────┐
+│ Main Container (Your App)               │
+│ ├── clientpatient-api                  │
+│ └── Port 8080                          │
+├─────────────────────────────────────────┤
+│ Sidecar Container (Mesh Proxy)          │
+│ ├── Envoy/Kuma proxy                   │
+│ ├── Intercepts ALL network traffic     │
+│ └── Enforces security policies         │
+└─────────────────────────────────────────┘
+```
+
+**Traffic Flow with Sidecar:**
+```
+1. Your app wants to call another service
+2. Sidecar intercepts the call
+3. Sidecar checks: "Is this allowed?"
+4. If allowed: forwards to destination
+5. If blocked: returns error
+```
+
+#### **🎯 Key Benefits of Service Mesh**
+
+**Security Benefits:**
+- **Zero Trust**: Block all communication by default
+- **Identity-based Security**: Services authenticate to each other
+- **Encryption**: Automatic TLS between services
+- **Audit Trail**: Log all service-to-service calls
+
+**Operational Benefits:**
+- **Traffic Management**: Load balancing, retries, timeouts
+- **Observability**: Detailed metrics and tracing
+- **Policy Enforcement**: Centralized security rules
+- **Gradual Rollouts**: Canary deployments and traffic splitting
+
+#### **🔒 Pulse Service Mesh Security Model**
+
+**Default Security Stance (Zero Trust):**
+- ❌ **Block All Internal Traffic**: Services on mesh cannot communicate by default
+- ✅ **Allow External Traffic**: Services can still call external APIs (Google, databases outside mesh)
+- ✅ **Allow Ingress Traffic**: External requests through Kong Gateway work normally
+
+**What This Means for Your Apps:**
+```
+Blocked by Default:
+clientpatient-api → other-microservice  ❌ DENIED
+
+Still Allowed:
+Internet → Kong Gateway → clientpatient-api  ✅ ALLOWED
+clientpatient-api → External Database       ✅ ALLOWED  
+clientpatient-api → Google APIs            ✅ ALLOWED
+```
+
+### **Real Production Example: ClientPatient API Mesh Configuration**
+
+#### **🔧 Actual Configuration from values.yaml**
+
+Looking at the real ClientPatient API mesh configuration:
+```yaml
+mesh:
+  enabled: true
+  traffic_permission:
+    allowed_services:
+      - clientpatient-client-stateconsumer
+```
+
+**What This Configuration Does:**
+1. **Enables mesh** for ClientPatient API pods
+2. **Blocks all internal calls** to ClientPatient API by default
+3. **Allows only** the Azure Function `clientpatient-client-stateconsumer` to call ClientPatient API
+4. **Does NOT affect** external gateway URLs
+
+**In Practice:**
+```
+✅ ALLOWED (External Gateway):
+Internet → https://api.dev.core.covetrus.com/pims/clientpatient-api/ping → ClientPatient API
+
+✅ ALLOWED (Specific Service):  
+dev-clientpatient-client-stateconsumer → ClientPatient API
+
+❌ BLOCKED (Any Other Service):
+dev-some-other-api → ClientPatient API
+```
+
+#### **🚀 How Azure Function Integration Works**
+
+**Your Azure Function (`clientpatient-client-stateconsumer`):**
+- **Purpose**: Consumes client/patient events and calls ClientPatient API
+- **Deployment**: Runs as a pod in the same Kubernetes cluster
+- **Mesh Integration**: Has mesh sidecar that authenticates with ClientPatient API
+- **Permission**: Explicitly allowed by the `allowed_services` configuration
+
+**Traffic Flow Example:**
+```
+Azure Function Call Flow:
+1. Event triggers Azure Function pod
+2. Function needs to call ClientPatient API
+3. Function's mesh sidecar intercepts the call
+4. Sidecar presents identity: "dev-clientpatient-client-stateconsumer"
+5. ClientPatient API mesh sidecar checks permissions
+6. Match found in allowed_services → ALLOW
+7. Call proceeds to ClientPatient API
+```
+
+#### **🌐 Gateway vs Mesh - How They Work Together**
+
+```
+External Traffic Flow (Gateway - NOT affected by mesh):
+Internet → Kong Gateway → ClientPatient API Pods
+- Kong Gateway operates at ingress level (before mesh)
+- External URLs remain unchanged: https://api.dev.core.covetrus.com/pims/clientpatient-api/ping
+- Mesh does not block or affect gateway routing
+
+Internal Traffic Flow (Mesh-controlled):
+Azure Function Pod → (Mesh Permission Check) → ClientPatient API Pod
+- Mesh controls pod-to-pod communication within cluster
+- Default: BLOCKED unless explicitly allowed
+- Requires MeshTrafficPermission resources
+```
+
+#### **🔍 Debugging Mesh in Production**
+
+**Check if ClientPatient API has mesh enabled:**
+```bash
+# Look for sidecar container in your pods
+kubectl get pods -n dev-cirrus-clientpatient
+kubectl describe pod <clientpatient-pod> -n dev-cirrus-clientpatient
+
+# Look for these indicators:
+# - Two containers per pod (app + sidecar)
+# - Container names: "kuma-sidecar" or "envoy"
+# - Annotations: "kuma.io/sidecar-injected: true"
+```
+
+**Check mesh traffic permissions:**
+```bash
+# Check what traffic permissions exist for ClientPatient
+kubectl get meshtrafficpermission -n dev-cirrus-clientpatient
+kubectl describe meshtrafficpermission -n dev-cirrus-clientpatient
+
+# Look for permissions allowing "clientpatient-client-stateconsumer"
+kubectl get meshtrafficpermission -o yaml | grep -A 10 "clientpatient-client-stateconsumer"
+```
+
+**Test the specific Azure Function access:**
+```bash
+# 1. External access should work (not affected by mesh)
+curl https://api.dev.core.covetrus.com/pims/clientpatient-api/ping
+
+# 2. Internal function-to-api call (should be allowed)
+kubectl exec -it <clientpatient-client-stateconsumer-pod> -n dev-cirrus-clientpatient -- \
+  curl http://dev-clientpatient-api-svc.dev-cirrus-clientpatient.svc.cluster.local/api/v1/ping
+
+# 3. Test that unauthorized services are blocked
+kubectl run unauthorized-test --image=busybox --rm -it -n dev-cirrus-clientpatient -- \
+  wget -qO- http://dev-clientpatient-api-svc.dev-cirrus-clientpatient.svc.cluster.local/api/v1/ping
+# This should fail with 403/500 if mesh is working
+```
+
+#### **🚨 Key Answer: Does Mesh Affect Gateway URLs?**
+
+**NO! Here's exactly why:**
+
+**🔒 Service Mesh (Kuma/Kong Mesh):**
+- **Controls**: Pod-to-pod communication **INSIDE** the cluster
+- **Does NOT affect**: External gateway URLs like `https://api.dev.core.covetrus.com/pims/clientpatient-api/ping`
+
+**🌐 Kong Gateway (Ingress):**
+- **Operates**: At the ingress layer (before traffic reaches mesh)
+- **Handles**: External-to-internal routing
+- **Unaffected**: By internal mesh policies
+
+**Traffic Separation:**
+```
+Layer 1: External Access (Kong Gateway)
+Internet → Kong Gateway → ClientPatient API
+         ↑ Mesh has NO impact here
+
+Layer 2: Internal Access (Service Mesh)  
+Azure Function → Mesh Check → ClientPatient API
+               ↑ Mesh policies apply here
+```
+
+#### **🎯 Practical Impact on Your Development**
+
+**What Always Works (Mesh doesn't affect):**
+- ✅ External API calls: `https://api.dev.core.covetrus.com/pims/clientpatient-api/*`
+- ✅ Port forwarding: `kubectl port-forward service/dev-clientpatient-api-svc 8080:80`
+- ✅ Direct pod access via kubectl exec
+
+**What's Controlled by Mesh:**
+- ⚠️ Service-to-service calls within the cluster
+- ⚠️ Azure Function accessing ClientPatient API (allowed by your config)
+- ❌ Any other internal service trying to call ClientPatient API (blocked by default)
+
+**Development Testing Pattern:**
+```bash
+# Test external access (bypass mesh entirely)
+curl https://api.dev.core.covetrus.com/pims/clientpatient-api/api/v1/ping
+
+# Test internal access (through mesh)
+kubectl exec -it <azure-function-pod> -- \
+  curl http://clientpatient-api-svc.namespace.svc.cluster.local/api/v1/ping
+```
+
+This mesh configuration provides **defense in depth** - even if someone gains access to your cluster, they can't freely call your ClientPatient API unless they're the authorized Azure Function!
+
+## 🚨 **Troubleshooting Access Issues**
+
+### **Common Permission Errors & Solutions**
+
+#### **Error 1: Cannot Get Credentials (ARM Permission Issue)**
+```
+AuthorizationFailed: does not have authorization to perform action 'Microsoft.ContainerService/managedClusters/listClusterUserCredential/action'
+```
+
+**Diagnosis:**
+```powershell
+# Check your current Azure permissions on the cluster
+az role assignment list --assignee YOUR_EMAIL@covetrus.com --scope "/subscriptions/fd20a199-980a-481e-ae1a-bbf734908912/resourceGroups/k8s-rg-dev-us-c01-pr/providers/Microsoft.ContainerService/managedClusters/k8s-aks-dev-us-c01-pr" --output table
+
+# Check if you're in any Azure AD groups with access
+az ad user show --id YOUR_EMAIL@covetrus.com --query "memberOf[].displayName" --output table
+```
+
+**Solution:** Request one of these Azure roles from your Azure administrator:
+- `Azure Kubernetes Service Cluster User Role` (minimum)
+- `Azure Kubernetes Service Cluster Admin Role` (full access)
+
+#### **Error 2: Cannot List Resources (Kubernetes RBAC Issue)**
+```
+deployments.apps is forbidden: User "YOUR_EMAIL@covetrus.com" cannot list resource "deployments"
+```
+
+**Diagnosis:**
+```powershell
+# First, try to get credentials (requires ARM permission above)
+az aks get-credentials --resource-group k8s-rg-dev-us-c01-pr --name k8s-aks-dev-us-c01-pr
+
+# Convert to Azure AD authentication
+kubelogin convert-kubeconfig -l azurecli
+
+# Check your Kubernetes permissions
+kubectl auth can-i list deployments --all-namespaces
+kubectl auth can-i get pods --namespace dev-cirrus-clientpatient
+kubectl auth can-i "*" "*" # Check if you're cluster admin
+```
+
+**Solution:** Request one of these Kubernetes roles:
+- `Azure Kubernetes Service RBAC Reader` (view workloads)
+- `Azure Kubernetes Service RBAC Writer` (manage workloads)  
+- `Azure Kubernetes Service RBAC Admin` (namespace admin)
+- `Azure Kubernetes Service RBAC Cluster Admin` (full cluster)
+
+### **🔧 Self-Diagnosis Commands**
+
+Run these commands to understand your current access level:
+
+```powershell
+# 1. Check your Azure subscription context
+az account show --output table
+
+# 2. Check your Azure role assignments (ARM level)
+$userEmail = "YOGESH.PAGARE@covetrus.com"
+$subscriptionId = "fd20a199-980a-481e-ae1a-bbf734908912"
+$resourceGroup = "k8s-rg-dev-us-c01-pr"
+$clusterName = "k8s-aks-dev-us-c01-pr"
+
+# Check direct role assignments
+az role assignment list --assignee $userEmail --scope "/subscriptions/$subscriptionId" --output table
+
+# Check resource group level access
+az role assignment list --assignee $userEmail --scope "/subscriptions/$subscriptionId/resourceGroups/$resourceGroup" --output table
+
+# Check cluster-specific access
+az role assignment list --assignee $userEmail --scope "/subscriptions/$subscriptionId/resourceGroups/$resourceGroup/providers/Microsoft.ContainerService/managedClusters/$clusterName" --output table
+
+# 3. Check Azure AD group memberships (groups might have access)
+az ad user show --id $userEmail --query "memberOf[].displayName" --output table
+
+# 4. If you can get credentials, check Kubernetes RBAC
+az aks get-credentials --resource-group $resourceGroup --name $clusterName --overwrite-existing
+kubelogin convert-kubeconfig -l azurecli
+
+# Test specific permissions
+kubectl auth can-i list deployments
+kubectl auth can-i list pods --namespace dev-cirrus-clientpatient
+kubectl auth can-i create deployments --namespace dev-cirrus-clientpatient
+kubectl auth can-i "*" "*" --all-namespaces
+
+# List your effective permissions
+kubectl auth can-i --list --namespace dev-cirrus-clientpatient
+```
+
+### **🎯 What to Request from Your Administrator**
+
+**For Read-Only Access (View workloads in Dynatrace/Portal):**
+```
+Azure Role: "Azure Kubernetes Service Cluster User Role"
+Scope: /subscriptions/fd20a199-980a-481e-ae1a-bbf734908912/resourceGroups/k8s-rg-dev-us-c01-pr/providers/Microsoft.ContainerService/managedClusters/k8s-aks-dev-us-c01-pr
+
+Kubernetes Role: "Azure Kubernetes Service RBAC Reader" 
+Scope: Cluster-wide or specific namespaces (dev-cirrus-clientpatient, etc.)
+```
+
+**For Development Access (Deploy & manage your microservices):**
+```
+Azure Role: "Azure Kubernetes Service Cluster User Role"
+Kubernetes Role: "Azure Kubernetes Service RBAC Writer"
+Scope: Namespaces related to your microservices
+```
+
+**For Full Access (Debug any issues, emergency fixes):**
+```
+Azure Role: "Azure Kubernetes Service Cluster Admin Role"
+Kubernetes Role: "Azure Kubernetes Service RBAC Cluster Admin"
+```
+
+### **⚡ Emergency Access Pattern**
+
+If you need immediate access for troubleshooting:
+
+1. **Contact Platform Team:** They can temporarily grant elevated permissions
+2. **Use Harness Console:** Most operations can be done through Harness UI without direct kubectl access
+3. **Use Azure Portal:** Basic workload viewing is available in Azure Portal under Kubernetes resources
+
+**2. Authentication Flow (After Getting Permissions):**
 ```bash
 # Step 1: Azure login
 az login
