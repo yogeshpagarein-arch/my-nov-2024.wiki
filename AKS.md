@@ -814,11 +814,11 @@ Before diving into specific examples, let's understand what each approach actual
 **GitOps:** Methodology where infrastructure and applications are managed through Git repositories
 **Harness:** Enterprise CI/CD platform that orchestrates deployments with advanced features
 
-#### **🏢 What Covetrus/Pulse Actually Uses:**
+#### **🏢 What Pulse Production Actually Uses:**
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│                   Covetrus Production Reality                   │
+│                   Pulse Production Reality                      │
 ├─────────────────────────────────────────────────────────────────┤
 │ ✅ PRIMARY: Harness          - All production deployments      │
 │ ✅ SECONDARY: kubectl apply  - Emergency/debugging only        │
@@ -879,7 +879,7 @@ Desired State Maintained (Auto-healing)
 ```
  Evolution of Deployment Approaches:
 ┌─────────────────┬─────────────────┬─────────────────┬─────────────────┬──────────────────┐
-│ Method          │ YAML Type       │ Management      │ Used In         │ Covetrus Uses    │
+│ Method          │ YAML Type       │ Management      │ Used In         │ Pulse Uses       │
 ├─────────────────┼─────────────────┼─────────────────┼─────────────────┼──────────────────┤
 │ kubectl apply   │ Raw K8s YAML    │ Manual          │ Learning/Testing│ ✅ Emergency Only│
 │ Helm Charts     │ Templated YAML  │ Semi-automated  │ Mid-size teams  │ ❌ Replaced      │
@@ -923,12 +923,17 @@ Different Management Layers:
 ```bash
 # Manual deployment - good for learning, bad for production
 # Files you would create manually:
-C:\AI-Services\Cirrus-MedicalRecord-Microservice\API\deploy\deployment.yaml
-C:\AI-Services\Cirrus-MedicalRecord-Microservice\API\deploy\service.yaml
-C:\AI-Services\Cirrus-MedicalRecord-Microservice\API\deploy\configmap.yaml
+C:\AI-Services\Cirrus-ClientPatient-Microservice1\API\deploy\deployment.yaml
+C:\AI-Services\Cirrus-ClientPatient-Microservice1\API\deploy\service.yaml
+C:\AI-Services\Cirrus-ClientPatient-Microservice1\API\deploy\configmap.yaml
 
 # Deploy command:
-kubectl apply -f C:\AI-Services\Cirrus-MedicalRecord-Microservice\API\deploy\
+kubectl apply -f C:\AI-Services\Cirrus-ClientPatient-Microservice1\API\deploy\
+
+# What this creates (same as what you see in Dynatrace):
+# → dev-clientpatient-api-deployment (Deployment)
+# → dev-clientpatient-api-svc (Service)
+# → dev-clientpatient-api-configmap (ConfigMap)
 
 # Problems with this approach:
 # ❌ No environment management (same YAML for dev/prod)
@@ -942,7 +947,7 @@ kubectl apply -f C:\AI-Services\Cirrus-MedicalRecord-Microservice\API\deploy\
 ```bash
 # Template-based deployment - better for multiple environments
 # File structure (if we used Helm instead of Harness):
-C:\AI-Services\Cirrus-MedicalRecord-Microservice\charts\medical-record-api\
+C:\AI-Services\Cirrus-ClientPatient-Microservice1\charts\clientpatient-api\
 ├── Chart.yaml              # Helm chart metadata
 ├── values.yaml            # Default configuration values
 ├── values-dev.yaml        # DEV environment values
@@ -950,13 +955,19 @@ C:\AI-Services\Cirrus-MedicalRecord-Microservice\charts\medical-record-api\
 └── templates\             # Kubernetes YAML templates
     ├── deployment.yaml    # {{ .Values.image.tag }} templating
     ├── service.yaml       # {{ .Values.service.port }} templating
-    └── configmap.yaml     # {{ .Values.config.dbHost }} templating
+    └── ingress.yaml       # {{ .Values.ingress.path }} templating
 
 # Deploy commands:
-helm install medical-record-api ./charts/medical-record-api \
-  --namespace medical-record \
-  --values ./charts/medical-record-api/values-dev.yaml \
-  --set image.tag=v1.2.3
+helm install clientpatient-api ./charts/clientpatient-api \
+  --namespace dev-cirrus-clientpatient \
+  --values ./charts/clientpatient-api/values-dev.yaml \
+  --set image.tag=latest \
+  --set ingress.path=/pims/clientpatient-api/
+
+# What this creates (same as what you see in Dynatrace):
+# → dev-clientpatient-api-deployment (Deployment)
+# → dev-clientpatient-api-svc (ClusterIP Service)
+# → dev-clientpatient-api-primary (Kong Ingress)
 
 # Benefits over raw YAML:
 # ✅ Template reuse across environments
@@ -969,25 +980,30 @@ helm install medical-record-api ./charts/medical-record-api \
 
 **3. GitOps with ArgoCD (Declarative Automation):**
 ```yaml
-# File location: C:\AI-Services\argocd-configs\medical-record-app.yaml
+# File location: C:\AI-Services\argocd-configs\clientpatient-app.yaml
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: medical-record-api
+  name: clientpatient-api
   namespace: argocd
 spec:
   project: pulse-microservices
   source:
-    repoURL: https://github.com/Covetrus/Cirrus-MedicalRecord-Microservice
+    repoURL: https://github.com/Pulse/Cirrus-ClientPatient-Microservice1
     path: API/deploy                    # Points to Kubernetes YAML files
     targetRevision: HEAD
   destination:
     server: https://k8s-aks-dev-us-c01-pr-f44fv32n.84c916f8.privatelink.centralus.azmk8s.io
-    namespace: medical-record
+    namespace: dev-cirrus-clientpatient
   syncPolicy:
     automated:
       prune: true                       # Remove deleted resources
       selfHeal: true                   # Auto-fix configuration drift
+
+# What this creates (same as what you see in Dynatrace):
+# → dev-clientpatient-api-deployment (from deployment.yaml)
+# → dev-clientpatient-api-svc (from service.yaml)
+# → dev-clientpatient-api-primary (from ingress.yaml)
 
 # Benefits:
 # ✅ Git-based deployment (GitOps pattern)
@@ -1218,7 +1234,7 @@ container:
     probe_path: /api/v1/ping
 
 image:
-  repository: sharedacrprodusc01.azurecr.io/covetrus/cirrus-clientpatient-microservice/api
+  repository: sharedacrprodusc01.azurecr.io/pulse/cirrus-clientpatient-microservice/api
   tag: latest
 
 database:
