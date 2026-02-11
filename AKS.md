@@ -66,18 +66,48 @@ Shared Cluster Distribution:
 Each cluster contains two distinct node pools:
 
 #### **System Pool** - Azure Managed
+
+**⚠️ Important Clarification:**
+The System Pool does **NOT** contain the Kubernetes Control Plane components (API Server, Scheduler, Controller Manager). Those are fully managed by Azure and run separately.
+
+**What System Pool Actually Contains:**
 ```
-System Pool Characteristics:
+System Pool Components (Data Plane):
 ┌─────────────────┬──────────────────────────────────────┐
 │ Management      │ Azure Portal                         │
-│ Purpose         │ Kubernetes system components        │
-│ Components      │ • kube-proxy                        │
-│                 │ • CoreDNS                           │
-│                 │ • Azure CNI                         │
-│                 │ • Cluster autoscaler                │
+│ Purpose         │ Kubernetes node-level components    │
+│ Components      │ • kube-proxy (networking)           │
+│                 │ • CoreDNS (DNS resolution)          │
+│                 │ • Azure CNI (container networking)  │
+│                 │ • Cluster autoscaler (node scaling) │
+│                 │ • Azure Monitor agents              │
+│                 │ • Security agents                   │
 │ Scaling         │ Manual through Azure Portal         │
 │ Resource Usage  │ Low (system overhead only)          │
 └─────────────────┴──────────────────────────────────────┘
+
+Control Plane Components (Azure Managed - NOT in System Pool):
+┌─────────────────┬──────────────────────────────────────┐
+│ Location        │ Azure's managed infrastructure       │
+│ Components      │ • API Server                        │
+│                 │ • Scheduler                         │
+│                 │ • Controller Manager                │
+│                 │ • etcd                              │
+│ Access          │ Via private endpoints (VPN required)│
+│ Management      │ Fully managed by Azure              │
+└─────────────────┴──────────────────────────────────────┘
+```
+
+**From Our Original Study:**
+```yaml
+# What we learned:
+Control Plane: "API Server, Scheduler, Controller Manager"
+Data Plane: "kubelet, kube-proxy, container runtime"
+
+# What you see in production:
+Control Plane: "Fully managed by Azure (separate from any node pool)"
+System Pool: "Essential node-level components (part of Data Plane)"
+User Pool: "Your application workloads"
 ```
 
 #### **User Pool** - Spot.io Managed
@@ -89,10 +119,88 @@ User Pool Characteristics:
 │ Components      │ • Pulse microservices               │
 │                 │ • Application databases             │
 │                 │ • Custom applications               │
+│                 │ • Business logic containers         │
 │ Scaling         │ Automatic via Spot.io algorithms    │
 │ Instance Types  │ Spot instances (cost optimized)     │
+│ Node Types      │ Various VM sizes based on workload  │
 └─────────────────┴──────────────────────────────────────┘
 ```
+
+**Reference to Our Original Study:**
+```
+From Our Study Guide - Remember the 26-Step AKS Process?
+
+Step 5: "Azure creates worker nodes in your subscription"
+Step 6: "kubelet starts on each node and registers with API Server"
+
+In Production:
+├── System Pool Nodes
+│   ├── kubelet (registers with Azure-managed API Server)
+│   ├── kube-proxy (handles Service networking)
+│   └── CoreDNS (provides DNS for the cluster)
+│
+└── User Pool Nodes  
+    ├── kubelet (registers with same API Server)
+    ├── kube-proxy (handles Service networking)
+    ├── Your Pulse microservices (Pods)
+    └── Application databases (Pods)
+```
+
+**Why Two Pools?**
+- **System Pool**: Critical infrastructure that must always be available
+- **User Pool**: Cost-optimized nodes that can be terminated/replaced for savings
+- **Isolation**: System components protected from application resource pressure
+
+### Infrastructure as Code Implementation
+
+All this cluster infrastructure is deployed using **Terraform** from the `platform-infrastructure` repository:
+
+```
+Repository: C:\AI-Services\platform-infrastructure
+├── azure/
+│   └── k8s-cluster-infra/     # AKS cluster definitions
+│       ├── main.tf            # Cluster and node pool resources
+│       ├── variables.tf       # Environment-specific variables
+│       └── backend/           # Terraform state configuration
+└── .harness/                  # CI/CD pipeline definitions
+    └── Azure-K8S/            # Deployment automation
+```
+
+**Terraform Components:**
+```hcl
+# Example structure (simplified)
+resource "azurerm_kubernetes_cluster" "main" {
+  name     = var.cluster_name
+  location = var.location
+  
+  default_node_pool {
+    name                = "system"
+    node_count         = var.system_node_count
+    vm_size           = "Standard_D2s_v3"
+    type              = "SystemPool"
+  }
+}
+
+resource "azurerm_kubernetes_cluster_node_pool" "user" {
+  name                  = "user"
+  kubernetes_cluster_id = azurerm_kubernetes_cluster.main.id
+  vm_size              = "Standard_D4s_v3"
+  node_count           = var.user_node_count
+  
+  # Spot.io integration through labels and taints
+  node_labels = {
+    "spotinst.io/node-lifecycle" = "spot"
+  }
+}
+```
+
+**Pipeline Integration:**
+- **Terraform**: Defines infrastructure declaratively
+- **Azure-K8S Pipeline**: Automates deployment across environments
+- **Environment Promotion**: DEV → QA → INT → PROD
+- **State Management**: Shared Terraform state in Azure Storage
+
+This connects directly to what we learned about **Infrastructure as Code** patterns in our original study!
 
 ---
 
