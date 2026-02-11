@@ -3,7 +3,19 @@
 
 ## Table of Contents
 - [Cluster Architecture Overview](#cluster-architecture-overview)
+  - [Two-Tier Cluster Strategy](#two-tier-cluster-strategy)
+  - [Node Pool Architecture](#node-pool-architecture)
+  - [Infrastructure as Code Implementation](#infrastructure-as-code-implementation)
+  - [Cluster Access via Private Endpoints & VPN](#cluster-access-via-private-endpoints--vpn)
+  - [Security & Access Control Deep Dive](#security--access-control-deep-dive)
+  - [Terraform Infrastructure Implementation](#terraform-infrastructure-implementation)
 - [What We Studied vs What You're Seeing](#what-we-studied-vs-what-youre-seeing)
+  - [Kubernetes Architecture Concepts](#kubernetes-architecture-concepts)
+  - [Service Types & Networking](#service-types--networking)
+  - [How to Identify Service Types from Harness Templates](#how-to-identify-service-types-from-harness-templates)
+  - [Testing Kong Gateway Endpoints with Postman](#testing-kong-gateway-endpoints-with-postman)
+  - [High Availability Patterns](#high-availability-patterns)
+  - [Node Management](#node-management)
 - [Deep Dive Sections](#deep-dive-sections)
 
 ---
