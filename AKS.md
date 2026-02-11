@@ -1661,6 +1661,218 @@ ingress:
 
 **Summary: Both services exist because BOTH `service.enabled: true` AND `ingress.routes.primary.enabled: true` are set in the values.yaml - this is the production pattern for dual access (internal + external)!**
 
+### **🧪 Testing Kong Gateway Endpoints with Postman**
+
+**Question: Can you call `dev-clientpatient-api-primary` from Postman?**
+
+**Answer: Yes! But you use the Kong Gateway URL, not the Kubernetes object name directly.**
+
+#### **1. Understanding the External Access Path**
+
+**What you see in Dynatrace:**
+- Object: `dev-clientpatient-api-primary`
+- Type: Kong Gateway route
+- Purpose: External access configuration
+
+**What you use in Postman:**
+- URL: `https://api.dev.core.covetrus.com/pims/clientpatient-api/`
+- This is the external endpoint that Kong Gateway exposes
+
+#### **2. Request Flow Diagram**
+
+```
+Postman Request:
+POST https://api.dev.core.covetrus.com/pims/clientpatient-api/api/v1/clients
+    ↓
+Kong Gateway (api.dev.core.covetrus.com):
+    ↓ (Routes based on path /pims/clientpatient-api/)
+dev-clientpatient-api-primary (Kong Route Object):
+    ↓ (Forwards to ClusterIP Service)
+dev-clientpatient-api-svc (ClusterIP Service):
+    ↓ (Load balances to pods)
+ClientPatient API Pods (Your C# application)
+```
+
+#### **3. Postman Configuration Examples**
+
+**Base URL Setup:**
+```
+Environment Variable: {{baseUrl}}
+Value: https://api.dev.core.covetrus.com/pims/clientpatient-api
+```
+
+**Common API Endpoints:**
+```bash
+# Health Check (Test Kong routing)
+GET {{baseUrl}}/api/v1/ping
+
+# Client Operations
+GET    {{baseUrl}}/api/v1/clients
+POST   {{baseUrl}}/api/v1/clients
+PUT    {{baseUrl}}/api/v1/clients/{id}
+DELETE {{baseUrl}}/api/v1/clients/{id}
+
+# Patient Operations  
+GET    {{baseUrl}}/api/v1/patients
+POST   {{baseUrl}}/api/v1/patients
+```
+
+#### **4. Authentication Setup**
+
+**Required Headers (Enterprise Kong Setup):**
+```json
+{
+  "Authorization": "Bearer <your-jwt-token>",
+  "Content-Type": "application/json",
+  "x-api-key": "<api-key-if-required>",
+  "x-correlation-id": "{{$guid}}"
+}
+```
+
+**Token Types You Might Need:**
+- **Bearer Token**: JWT for user authentication
+- **M2M Token**: Machine-to-machine for service calls
+- **API Key**: Kong-specific authentication (if enabled)
+
+#### **5. Testing Strategy**
+
+**Step 1: Test Kong Routing (No Auth)**
+```
+GET https://api.dev.core.covetrus.com/pims/clientpatient-api/api/v1/ping
+
+Expected Results:
+✅ 401 Unauthorized = Kong routing works, needs auth
+✅ 200 OK = Kong routing works, no auth required
+❌ Connection timeout = Kong routing issue
+❌ 404 Not Found = Path configuration issue
+```
+
+**Step 2: Test Authentication**
+```
+GET https://api.dev.core.covetrus.com/pims/clientpatient-api/api/v1/clients
+Headers: Authorization: Bearer <token>
+
+Expected Results:
+✅ 200 OK + data = Full success
+✅ 403 Forbidden = Auth works, but insufficient permissions
+❌ 401 Unauthorized = Token invalid/expired
+```
+
+**Step 3: Test CRUD Operations**
+```
+POST https://api.dev.core.covetrus.com/pims/clientpatient-api/api/v1/clients
+{
+  "name": "Test Client",
+  "email": "test@example.com"
+}
+
+Expected Results:
+✅ 201 Created = API working correctly
+✅ 400 Bad Request = Validation working
+❌ 500 Internal Server Error = Application issue
+```
+
+#### **6. Environment-Specific URLs**
+
+**DEV Environment:**
+```
+Kong Gateway: https://api.dev.core.covetrus.com
+ClientPatient API: https://api.dev.core.covetrus.com/pims/clientpatient-api/
+```
+
+**QA Environment:**
+```
+Kong Gateway: https://api.qa.core.covetrus.com  
+ClientPatient API: https://api.qa.core.covetrus.com/pims/clientpatient-api/
+```
+
+**Production Environment:**
+```
+Kong Gateway: https://api.prod.core.covetrus.com
+ClientPatient API: https://api.prod.core.covetrus.com/pims/clientpatient-api/
+```
+
+#### **7. Troubleshooting Common Issues**
+
+**Connection Timeout:**
+```bash
+# Issue: Kong Gateway not reachable
+# Check: VPN connection (if accessing from corporate network)
+# Check: DNS resolution for api.dev.core.covetrus.com
+```
+
+**404 Not Found:**
+```bash
+# Issue: Path /pims/clientpatient-api/ not configured in Kong
+# Check: values.yaml ingress.routes.primary.path setting
+# Check: Kong Gateway route configuration
+```
+
+**401 Unauthorized:**
+```bash
+# Issue: Authentication required
+# Solution: Add Bearer token or API key
+# Check: Token expiration and permissions
+```
+
+**500 Internal Server Error:**
+```bash
+# Issue: Application error in ClientPatient API pods
+# Check: kubectl logs for dev-clientpatient-api pods
+# Check: Database connectivity and configuration
+```
+
+#### **8. Real-World Testing Example**
+
+**Postman Collection Structure:**
+```
+📁 ClientPatient API Collection
+├── 🔧 Environment Setup
+│   ├── Get Bearer Token
+│   └── Set Base URL
+├── 🏥 Health Checks  
+│   └── GET /api/v1/ping
+├── 👥 Client Management
+│   ├── GET /api/v1/clients
+│   ├── POST /api/v1/clients
+│   └── PUT /api/v1/clients/{id}
+└── 🐕 Patient Management
+    ├── GET /api/v1/patients
+    └── POST /api/v1/patients
+```
+
+**Pre-request Script (Auto-token):**
+```javascript
+// Automatically get fresh token if expired
+if (!pm.environment.get("bearer_token") || 
+    pm.environment.get("token_expires") < Date.now()) {
+    
+    // Make M2M token request
+    pm.sendRequest({
+        url: pm.environment.get("auth_url"),
+        method: 'POST',
+        header: {
+            'Content-Type': 'application/json'
+        },
+        body: {
+            mode: 'raw',
+            raw: JSON.stringify({
+                client_id: pm.environment.get("client_id"),
+                client_secret: pm.environment.get("client_secret"),
+                grant_type: "client_credentials"
+            })
+        }
+    }, function(err, response) {
+        if (response.json().access_token) {
+            pm.environment.set("bearer_token", response.json().access_token);
+            pm.environment.set("token_expires", Date.now() + (response.json().expires_in * 1000));
+        }
+    });
+}
+```
+
+**This testing approach validates the entire production flow: Postman → Kong Gateway → ClusterIP Service → API Pods!**
+
 ### 🏗️ **High Availability Patterns**
 
 **From Our Study Guide:**
