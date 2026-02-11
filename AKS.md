@@ -797,39 +797,209 @@ Service Mesh: "Advanced internal communication with security policies"
 
 **This is exactly the pattern we studied, but with enterprise enhancements!**
 
-#### **Application Deployment Methods:**
+#### **Application Deployment Methods - Study vs Production Reality:**
 
-**1. Direct kubectl Apply:**
-```bash
-# Deploy to the cluster created by Terraform
-kubectl apply -f Cirrus-MedicalRecord-Microservice/API/deploy/
-kubectl apply -f Cirrus-Settings-Microservice/API/deploy/
+**🎯 Key Question: Is Harness Template Different Than YAML?**
+
+**Answer: Harness USES Kubernetes YAML, but adds enterprise management on top!**
+
+```
+ Evolution of Deployment Approaches:
+┌─────────────────┬─────────────────┬─────────────────┬─────────────────┐
+│ Method          │ YAML Type       │ Management      │ Used In         │
+├─────────────────┼─────────────────┼─────────────────┼─────────────────┤
+│ kubectl apply   │ Raw K8s YAML    │ Manual          │ Learning/Testing│
+│ Helm Charts     │ Templated YAML  │ Semi-automated  │ Mid-size teams  │
+│ GitOps (ArgoCD) │ Declarative     │ Automated       │ Large teams     │
+│ Harness         │ Templated YAML  │ Enterprise CI/CD│ Production      │
+└─────────────────┴─────────────────┴─────────────────┴─────────────────┘
 ```
 
-**2. Helm Charts (More Common):**
+**1. Direct kubectl Apply (What We Studied):**
 ```bash
-# Using Helm for templated deployments
+# Manual deployment - good for learning, bad for production
+# Files you would create manually:
+C:\AI-Services\Cirrus-MedicalRecord-Microservice\API\deploy\deployment.yaml
+C:\AI-Services\Cirrus-MedicalRecord-Microservice\API\deploy\service.yaml
+C:\AI-Services\Cirrus-MedicalRecord-Microservice\API\deploy\configmap.yaml
+
+# Deploy command:
+kubectl apply -f C:\AI-Services\Cirrus-MedicalRecord-Microservice\API\deploy\
+
+# Problems with this approach:
+# ❌ No environment management (same YAML for dev/prod)
+# ❌ No rollback capability
+# ❌ No approval workflows
+# ❌ No deployment history
+# ❌ Manual secret management
+```
+
+**2. Helm Charts (Templated YAML):**
+```bash
+# Template-based deployment - better for multiple environments
+# File structure (if we used Helm instead of Harness):
+C:\AI-Services\Cirrus-MedicalRecord-Microservice\charts\medical-record-api\
+├── Chart.yaml              # Helm chart metadata
+├── values.yaml            # Default configuration values
+├── values-dev.yaml        # DEV environment values
+├── values-prod.yaml       # PROD environment values
+└── templates\             # Kubernetes YAML templates
+    ├── deployment.yaml    # {{ .Values.image.tag }} templating
+    ├── service.yaml       # {{ .Values.service.port }} templating
+    └── configmap.yaml     # {{ .Values.config.dbHost }} templating
+
+# Deploy commands:
 helm install medical-record-api ./charts/medical-record-api \
   --namespace medical-record \
-  --set image.tag=v1.2.3 \
-  --set environment=dev
+  --values ./charts/medical-record-api/values-dev.yaml \
+  --set image.tag=v1.2.3
+
+# Benefits over raw YAML:
+# ✅ Template reuse across environments
+# ✅ Value substitution (dev vs prod settings)
+# ✅ Version management
+# ✅ Rollback support
+# ❌ Still manual deployment process
+# ❌ Limited approval workflows
 ```
 
-**3. GitOps with ArgoCD:**
+**3. GitOps with ArgoCD (Declarative Automation):**
 ```yaml
-# ArgoCD Application pointing to your microservice repos
+# File location: C:\AI-Services\argocd-configs\medical-record-app.yaml
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
   name: medical-record-api
+  namespace: argocd
 spec:
+  project: pulse-microservices
   source:
     repoURL: https://github.com/Covetrus/Cirrus-MedicalRecord-Microservice
-    path: API/deploy
+    path: API/deploy                    # Points to Kubernetes YAML files
     targetRevision: HEAD
   destination:
-    server: https://k8s-aks-dev-us-c01-pr-f44fv32n...
+    server: https://k8s-aks-dev-us-c01-pr-f44fv32n.84c916f8.privatelink.centralus.azmk8s.io
     namespace: medical-record
+  syncPolicy:
+    automated:
+      prune: true                       # Remove deleted resources
+      selfHeal: true                   # Auto-fix configuration drift
+
+# Benefits:
+# ✅ Git-based deployment (GitOps pattern)
+# ✅ Automatic synchronization
+# ✅ Configuration drift detection
+# ✅ Declarative desired state
+# ❌ Complex initial setup
+# ❌ Limited enterprise features (approvals, etc.)
+```
+
+**4. Harness (Production Enterprise Pattern - What You're Using):**
+```yaml
+# Harness combines the best of all approaches:
+
+# File: C:\AI-Services\Cirrus-ClientPatient-Microservice1\API\ClientPatientAPI\.harness\service\clientpatient_api.yaml
+service:
+  name: clientpatient-api
+  serviceDefinition:
+    type: Kubernetes                   # Uses Kubernetes YAML underneath!
+    spec:
+      manifests:                       # Points to Kubernetes templates
+        - manifest:
+            identifier: Deployment
+            type: K8sManifest
+            spec:
+              store:
+                type: Github
+                spec:
+                  gitFetchType: Branch
+                  paths:
+                    - API/deploy/       # Same as ArgoCD - points to K8s YAML!
+      artifacts:
+        primary:
+          type: DockerRegistry          # Container image management
+          spec:
+            connectorRef: shared_acr    # Enterprise registry integration
+
+# File: C:\AI-Services\Cirrus-ClientPatient-Microservice1\API\ClientPatientAPI\.harness\values.yaml
+pulse:
+  componentType: api                   # Harness-specific metadata
+  
+# This becomes standard Kubernetes YAML:
+service:
+  enabled: true                        # → Creates ClusterIP Service
+  target_port: 8080                   # → Service spec.ports.targetPort
+  
+ingress:
+  routes:
+    primary:
+      enabled: true                    # → Creates Kong Ingress
+      path: /pims/clientpatient-api/   # → Ingress spec.rules.paths
+
+container:
+  readiness:
+    probe_path: /api/v1/ping          # → Deployment readinessProbe
+    
+env:
+  config:
+    OutboxSettings__PublisherEnabled: false  # → Deployment env variables
+    ElasticPoolName: "DeadPool"
+  secrets:
+    EvetClient__ApiKey: <+secrets.getValue("dev-eVetACL-ApiKey")>  # → Secret management
+
+# Benefits of Harness approach:
+# ✅ Uses standard Kubernetes YAML (no vendor lock-in)
+# ✅ Enterprise CI/CD pipeline integration
+# ✅ Approval workflows and gates
+# ✅ Advanced deployment strategies (blue/green, canary)
+# ✅ Rollback and deployment history
+# ✅ Secret management integration
+# ✅ Multi-environment promotion (dev → qa → prod)
+# ✅ RBAC and audit logging
+```
+
+**🔄 How Harness Templates Work:**
+```
+1. Your values.yaml (Configuration)
+   ↓
+2. Harness Templates (Uses Helm-style templating)
+   ↓  
+3. Generated Kubernetes YAML (Standard K8s objects)
+   ↓
+4. kubectl apply (Same as method #1, but automated)
+   ↓
+5. Kubernetes API Server (Creates pods, services, etc.)
+```
+
+**Example Transformation:**
+```yaml
+# Input: values.yaml
+service:
+  enabled: true
+  target_port: 8080
+  
+# Harness Template Processing:
+{{#if service.enabled}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Values.service.name }}
+spec:
+  ports:
+  - port: {{ .Values.service.target_port }}
+{{/if}}
+
+# Output: Standard Kubernetes YAML
+apiVersion: v1
+kind: Service
+metadata:
+  name: clientpatient-api
+spec:
+  ports:
+  - port: 8080
+    targetPort: 8080
+  selector:
+    app: clientpatient-api
 ```
 
 #### **Why This Separation?**
@@ -959,15 +1129,38 @@ ingress:
 
 ### **Breaking Down Cirrus-ClientPatient-Microservice Files:**
 
-**File Structure in `.harness/`:**
+**File Structure in `.harness/` (Exact Locations):**
 ```
 C:\AI-Services\Cirrus-ClientPatient-Microservice1\API\ClientPatientAPI\.harness\
 ├── values.yaml                 # 🎛️ Configuration (like our raw YAML values)
 ├── service\
 │   └── clientpatient_api.yaml  # 📋 Harness service definition
 ├── overrides\                  # 🔧 Environment-specific tweaks
+│   ├── dev\                    # DEV environment overrides
+│   ├── qa\                     # QA environment overrides
+│   ├── int\                    # INT environment overrides
+│   └── prod\                   # PROD environment overrides
 ├── common.tfvars              # 🏗️ Infrastructure variables
 └── README.md                   # 📖 Documentation
+```
+
+**📂 Complete Production File Mapping:**
+```
+📁 Production Files (What DevOps Team Uses):
+├── C:\AI-Services\Cirrus-ClientPatient-Microservice1\API\ClientPatientAPI\.harness\values.yaml
+│   └── Contains: service config, container settings, ingress routes
+│
+├── C:\AI-Services\Cirrus-ClientPatient-Microservice1\API\ClientPatientAPI\.harness\service\clientpatient_api.yaml
+│   └── Contains: Harness service definition, artifact sources, deployment config
+│
+├── C:\AI-Services\Cirrus-ClientPatient-Microservice1\API\ClientPatientAPI\.harness\overrides\dev\values.yaml
+│   └── Contains: DEV-specific overrides (smaller replicas, dev endpoints)
+│
+├── C:\AI-Services\Cirrus-ClientPatient-Microservice1\API\ClientPatientAPI\.harness\overrides\prod\values.yaml
+│   └── Contains: PROD-specific overrides (higher replicas, prod endpoints)
+│
+└── C:\AI-Services\Cirrus-ClientPatient-Microservice1\.harness\*
+    └── Contains: Root pipeline orchestration, cross-component dependencies
 ```
 
 #### **1. values.yaml - The Heart of Configuration**
