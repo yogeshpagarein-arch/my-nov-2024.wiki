@@ -209,6 +209,7 @@ This connects directly to what we learned about **Infrastructure as Code** patte
 
 Each cluster has ONE management endpoint (API Server gateway):
 
+```
 ┌─────────────────────────────────────────────────────────────────┐
 │                     Management Endpoints                        │
 ├─────────────────────────────────────────────────────────────────┤
@@ -221,6 +222,7 @@ Each cluster has ONE management endpoint (API Server gateway):
 │ SH-INT  │ 10.66.8.4      │ shared-aks-int-us-c01-pr-b42cevr2...│
 │ SH-PROD │ 10.66.16.4     │ shared-aks-prod-us-c01-pr-gibr10k4..│
 └─────────────────────────────────────────────────────────────────┘
+```
 
 ### **Why Called "Management Endpoint"?**
 - **Purpose**: Manages/controls the entire cluster
@@ -358,6 +360,38 @@ This security model ensures that cluster management is as secure as accessing an
 ---
 
 ## 🏗️ **Terraform Infrastructure Implementation**
+
+### **⚠️ Important Scope Clarification**
+
+**What Terraform Does:**
+- **Creates the cluster infrastructure** (AKS cluster, node pools, networking)
+- **Sets up the foundation** where your applications will run
+- **Configures security** (private endpoints, RBAC, network policies)
+
+**What Terraform Does NOT Do:**
+- **Deploy applications** (your Pulse microservices)
+- **Create Kubernetes objects** (Deployments, Services, ConfigMaps)
+- **Manage application lifecycle** (updates, rollbacks, scaling)
+
+```
+Infrastructure vs Application Deployment:
+┌─────────────────────────────────────────────────────────────────┐
+│                    Terraform (Infrastructure)                   │
+│  ├── Creates AKS cluster                                       │
+│  ├── Sets up node pools (system + user)                       │
+│  ├── Configures networking (private endpoints, subnets)        │
+│  ├── Sets up security (RBAC, identity)                        │
+│  └── Provisions monitoring (Log Analytics, etc.)              │
+└─────────────────────────────────────────────────────────────────┘
+                              ↓
+┌─────────────────────────────────────────────────────────────────┐
+│             Application Deployment (Separate Process)           │
+│  ├── YAML Manifests (Deployments, Services, Ingress)          │
+│  ├── Helm Charts (templated Kubernetes resources)             │
+│  ├── GitOps (Argo CD, Flux for continuous deployment)         │
+│  └── CI/CD Pipelines (Azure DevOps, GitHub Actions)           │
+└─────────────────────────────────────────────────────────────────┘
+```
 
 ### **Repository Structure Deep Dive**
 
@@ -602,6 +636,167 @@ admin_group_object_ids     = ["87654321-4321-4321-4321-cba987654321"]
 private_dns_zone_id        = "/subscriptions/.../privateDnsZones/prod.privatelink.centralus.azmk8s.io"
 private_endpoint_subnet_id = "/subscriptions/.../subnets/prod-private-endpoints"
 ```
+
+### **Application Deployment - Separate from Infrastructure**
+
+#### **Where Your YAML/Deployment Objects Live:**
+
+**Pulse Microservices Repositories:**
+```
+Your Workspace Structure:
+C:\AI-Services\
+├── Cirrus-MedicalRecord-Microservice/
+│   ├── API/
+│   │   ├── deploy/
+│   │   │   ├── deployment.yaml      # Kubernetes Deployment
+│   │   │   ├── service.yaml         # Kubernetes Service
+│   │   │   ├── ingress.yaml         # Kubernetes Ingress
+│   │   │   └── configmap.yaml       # Application config
+│   │   └── src/                     # Application code
+│   ├── BFF/
+│   └── FrontEnd/
+│
+├── Cirrus-Settings-Microservice/
+│   ├── API/deploy/                  # Same structure
+│   ├── BFF/deploy/
+│   └── ...
+│
+└── platform-infrastructure/         # ONLY cluster creation
+    └── azure/k8s-cluster-infra/     # NO application deployments
+```
+
+#### **Two-Phase Deployment Process:**
+
+**Phase 1: Infrastructure (Terraform) - Creates Empty Cluster**
+```hcl
+# This creates the cluster but NO applications
+resource "azurerm_kubernetes_cluster" "pulse_cluster" {
+  # Creates nodes, networking, security
+  # Result: Empty cluster ready for applications
+}
+```
+
+**Phase 2: Application Deployment (YAML/Helm) - Deploys Your Apps**
+```yaml
+# Example: Cirrus-MedicalRecord-Microservice/API/deploy/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: medical-record-api
+  namespace: medical-record
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: medical-record-api
+  template:
+    metadata:
+      labels:
+        app: medical-record-api
+    spec:
+      containers:
+      - name: api
+        image: acr.azurecr.io/pulse/medical-record-api:latest
+        ports:
+        - containerPort: 80
+        env:
+        - name: ConnectionStrings__DefaultConnection
+          valueFrom:
+            secretKeyRef:
+              name: medical-record-secrets
+              key: db-connection
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: medical-record-api-service
+  namespace: medical-record
+spec:
+  selector:
+    app: medical-record-api
+  ports:
+  - port: 80
+    targetPort: 80
+  type: ClusterIP
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: medical-record-api-ingress
+  namespace: medical-record
+  annotations:
+    kubernetes.io/ingress.class: "kong"
+spec:
+  rules:
+  - host: api.dev.core.covetrus.com
+    http:
+      paths:
+      - path: /medical-record
+        pathType: Prefix
+        backend:
+          service:
+            name: medical-record-api-service
+            port:
+              number: 80
+```
+
+#### **Application Deployment Methods:**
+
+**1. Direct kubectl Apply:**
+```bash
+# Deploy to the cluster created by Terraform
+kubectl apply -f Cirrus-MedicalRecord-Microservice/API/deploy/
+kubectl apply -f Cirrus-Settings-Microservice/API/deploy/
+```
+
+**2. Helm Charts (More Common):**
+```bash
+# Using Helm for templated deployments
+helm install medical-record-api ./charts/medical-record-api \
+  --namespace medical-record \
+  --set image.tag=v1.2.3 \
+  --set environment=dev
+```
+
+**3. GitOps with ArgoCD:**
+```yaml
+# ArgoCD Application pointing to your microservice repos
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: medical-record-api
+spec:
+  source:
+    repoURL: https://github.com/Covetrus/Cirrus-MedicalRecord-Microservice
+    path: API/deploy
+    targetRevision: HEAD
+  destination:
+    server: https://k8s-aks-dev-us-c01-pr-f44fv32n...
+    namespace: medical-record
+```
+
+#### **Why This Separation?**
+
+**Infrastructure (Terraform):**
+- **Runs once** per environment
+- **Long-lived** resources
+- **Platform team** responsibility
+- **Cluster-wide** configuration
+
+**Applications (YAML/Helm):**
+- **Runs frequently** (every deployment)
+- **Short-lived** updates
+- **Development team** responsibility
+- **Service-specific** configuration
+
+### **Connection to Your Workspace:**
+
+Each microservice in your workspace (`C:\AI-Services\`) has its own deployment manifests:
+- **API/deploy/**: Kubernetes YAML files
+- **BFF/deploy/**: Backend-for-Frontend deployment
+- **FrontEnd/deploy/**: Angular application deployment
+
+**Terraform just creates the playground; your microservice YAML files create the actual game!**
 
 ---
 
