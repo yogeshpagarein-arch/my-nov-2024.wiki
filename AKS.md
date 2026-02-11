@@ -803,16 +803,120 @@ Service Mesh: "Advanced internal communication with security policies"
 
 **Answer: Harness USES Kubernetes YAML, but adds enterprise management on top!**
 
+### **🔍 What Are These Deployment Methods Exactly?**
+
+Before diving into specific examples, let's understand what each approach actually is:
+
+#### **📋 Quick Definitions:**
+
+**kubectl apply:** Direct command-line tool that applies raw Kubernetes YAML files to clusters
+**Helm Charts:** Package manager for Kubernetes with templating capabilities (like npm for Node.js or pip for Python)
+**GitOps:** Methodology where infrastructure and applications are managed through Git repositories
+**Harness:** Enterprise CI/CD platform that orchestrates deployments with advanced features
+
+#### **🏢 What Covetrus/Pulse Actually Uses:**
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                   Covetrus Production Reality                   │
+├─────────────────────────────────────────────────────────────────┤
+│ ✅ PRIMARY: Harness          - All production deployments      │
+│ ✅ SECONDARY: kubectl apply  - Emergency/debugging only        │
+│ ❌ NOT USED: Helm Charts     - Replaced by Harness templates   │
+│ ❌ NOT USED: ArgoCD/GitOps   - Harness provides GitOps features│
+└─────────────────────────────────────────────────────────────────┘
+```
+
+**Why This Choice?**
+- **Harness:** Provides enterprise features (approvals, rollbacks, security) that Helm lacks
+- **kubectl:** Kept for emergency access and debugging scenarios
+- **No Helm:** Harness templates provide same functionality with better enterprise integration
+- **No ArgoCD:** Harness includes GitOps capabilities built-in
+
+#### **🧩 Understanding the Components:**
+
+**1. Helm-Style Templating (Used by Both Helm & Harness):**
+```yaml
+# Template Syntax (same in both Helm and Harness):
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Values.service.name }}          # Variable substitution
+spec:
+  replicas: {{ .Values.container.replicas }} # Dynamic values
+  template:
+    spec:
+      containers:
+      - image: {{ .Values.image.repository }}:{{ .Values.image.tag }}
+        {{- if .Values.service.enabled }}    # Conditional logic
+        ports:
+        - containerPort: {{ .Values.service.port }}
+        {{- end }}
+```
+
+**2. GitOps Philosophy (Implemented in Harness):**
+```
+Git Repository (Source of Truth)
+        ↓
+Automated Pipeline (Harness monitors Git)
+        ↓
+Cluster Deployment (Automatic sync)
+        ↓
+Desired State Maintained (Auto-healing)
+```
+
+**3. Enterprise CI/CD (What Harness Adds):**
+```
+┌─────────────────────────────────────────────────────────────────┐
+│ Code Commit → Build → Test → Security Scan → Approval → Deploy │
+│                                    ↑                           │
+│              Enterprise Features: Approvals, RBAC, Audit       │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+### **📊 Comparison Matrix:**
+
 ```
  Evolution of Deployment Approaches:
+┌─────────────────┬─────────────────┬─────────────────┬─────────────────┬──────────────────┐
+│ Method          │ YAML Type       │ Management      │ Used In         │ Covetrus Uses    │
+├─────────────────┼─────────────────┼─────────────────┼─────────────────┼──────────────────┤
+│ kubectl apply   │ Raw K8s YAML    │ Manual          │ Learning/Testing│ ✅ Emergency Only│
+│ Helm Charts     │ Templated YAML  │ Semi-automated  │ Mid-size teams  │ ❌ Replaced      │
+│ GitOps (ArgoCD) │ Declarative     │ Automated       │ Large teams     │ ❌ Built into    │
+│                 │                 │                 │                 │   Harness        │
+│ Harness         │ Templated YAML  │ Enterprise CI/CD│ Production      │ ✅ Primary       │
+└─────────────────┴─────────────────┴─────────────────┴─────────────────┴──────────────────┘
+```
+
+### **🔄 How They All Connect:**
+
+```
+All Methods Use the Same Foundation:
+┌─────────────────────────────────────────────────────────────────┐
+│                    Kubernetes YAML                             │
+│  ├── Deployments (Pods, Containers, Images)                   │
+│  ├── Services (Networking, Load balancing)                    │
+│  ├── ConfigMaps (Configuration data)                          │
+│  └── Secrets (Sensitive data)                                 │
+└─────────────────────────────────────────────────────────────────┘
+                              ↑
+                    All methods create these
+                    
+Different Management Layers:
 ┌─────────────────┬─────────────────┬─────────────────┬─────────────────┐
-│ Method          │ YAML Type       │ Management      │ Used In         │
-├─────────────────┼─────────────────┼─────────────────┼─────────────────┤
-│ kubectl apply   │ Raw K8s YAML    │ Manual          │ Learning/Testing│
-│ Helm Charts     │ Templated YAML  │ Semi-automated  │ Mid-size teams  │
-│ GitOps (ArgoCD) │ Declarative     │ Automated       │ Large teams     │
-│ Harness         │ Templated YAML  │ Enterprise CI/CD│ Production      │
+│ kubectl         │ Helm            │ ArgoCD          │ Harness         │
+│ (Raw files)     │ (Templates)     │ (Git sync)      │ (Enterprise)    │
+│                 │                 │                 │                 │
+│ Manual apply    │ Package mgmt    │ Auto sync       │ Full pipeline   │
+│ No templating   │ Value subst     │ Git-based       │ Approval gates  │
+│ No rollback     │ Simple rollback │ Config drift    │ Advanced deploy │
+│ No approval     │ Limited approval│ Limited enterprise│ Enterprise RBAC│
 └─────────────────┴─────────────────┴─────────────────┴─────────────────┘
+                              ↓
+                    Same Kubernetes API Server
+                              ↓
+                    Same Pods, Services, etc.
 ```
 
 **1. Direct kubectl Apply (What We Studied):**
