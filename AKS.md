@@ -416,7 +416,7 @@ mesh:
 **In Practice:**
 ```
 ✅ ALLOWED (External Gateway):
-Internet → https://api.dev.core.covetrus.com/pims/clientpatient-api/ping → ClientPatient API
+Internet → https://gateway-dev.cvetgss.io/pims/clientpatient-api/ping → ClientPatient API
 
 ✅ ALLOWED (Specific Service):  
 dev-clientpatient-client-stateconsumer → ClientPatient API
@@ -451,7 +451,7 @@ Azure Function Call Flow:
 External Traffic Flow (Gateway - NOT affected by mesh):
 Internet → Kong Gateway → ClientPatient API Pods
 - Kong Gateway operates at ingress level (before mesh)
-- External URLs remain unchanged: https://api.dev.core.covetrus.com/pims/clientpatient-api/ping
+- External URLs remain unchanged: https://gateway-dev.cvetgss.io/pims/clientpatient-api/ping
 - Mesh does not block or affect gateway routing
 
 Internal Traffic Flow (Mesh-controlled):
@@ -557,7 +557,7 @@ kubectl get meshtrafficpermission -o yaml | grep -A 10 "clientpatient-client-sta
 **Test the specific Azure Function access:**
 ```bash
 # 1. External access should work (not affected by mesh)
-curl https://api.dev.core.covetrus.com/pims/clientpatient-api/ping
+curl https://gateway-dev.cvetgss.io/pims/clientpatient-api/ping
 
 # 2. Internal function-to-api call (should be allowed)
 kubectl exec -it <clientpatient-client-stateconsumer-pod> -n dev-cirrus-clientpatient -- \
@@ -575,7 +575,7 @@ kubectl run unauthorized-test --image=busybox --rm -it -n dev-cirrus-clientpatie
 
 **🔒 Service Mesh (Kuma/Kong Mesh):**
 - **Controls**: Pod-to-pod communication **INSIDE** the cluster
-- **Does NOT affect**: External gateway URLs like `https://api.dev.core.covetrus.com/pims/clientpatient-api/ping`
+- **Does NOT affect**: External gateway URLs like `https://gateway-dev.cvetgss.io/pims/clientpatient-api/ping`
 
 **🌐 Kong Gateway (Ingress):**
 - **Operates**: At the ingress layer (before traffic reaches mesh)
@@ -596,7 +596,7 @@ Azure Function → Mesh Check → ClientPatient API
 #### **🎯 Practical Impact on Your Development**
 
 **What Always Works (Mesh doesn't affect):**
-- ✅ External API calls: `https://api.dev.core.covetrus.com/pims/clientpatient-api/*`
+- ✅ External API calls: `https://gateway-dev.cvetgss.io/pims/clientpatient-api/*`
 - ✅ Port forwarding: `kubectl port-forward service/dev-clientpatient-api-svc 8080:80`
 - ✅ Direct pod access via kubectl exec
 
@@ -608,7 +608,7 @@ Azure Function → Mesh Check → ClientPatient API
 **Development Testing Pattern:**
 ```bash
 # Test external access (bypass mesh entirely)
-curl https://api.dev.core.covetrus.com/pims/clientpatient-api/api/v1/ping
+curl https://gateway-dev.cvetgss.io/pims/clientpatient-api/api/v1/ping
 
 # Test internal access (through mesh)
 kubectl exec -it <azure-function-pod> -- \
@@ -617,174 +617,7 @@ kubectl exec -it <azure-function-pod> -- \
 
 This mesh configuration provides **defense in depth** - even if someone gains access to your cluster, they can't freely call your ClientPatient API unless they're the authorized Azure Function!
 
-## 🚨 **Troubleshooting Access Issues**
 
-### **Common Permission Errors & Solutions**
-
-#### **Error 1: Cannot Get Credentials (ARM Permission Issue)**
-```
-AuthorizationFailed: does not have authorization to perform action 'Microsoft.ContainerService/managedClusters/listClusterUserCredential/action'
-```
-
-**Diagnosis:**
-```powershell
-# Check your current Azure permissions on the cluster
-az role assignment list --assignee YOUR_EMAIL@covetrus.com --scope "/subscriptions/fd20a199-980a-481e-ae1a-bbf734908912/resourceGroups/k8s-rg-dev-us-c01-pr/providers/Microsoft.ContainerService/managedClusters/k8s-aks-dev-us-c01-pr" --output table
-
-# Check if you're in any Azure AD groups with access
-az ad user show --id YOUR_EMAIL@covetrus.com --query "memberOf[].displayName" --output table
-```
-
-**Solution:** Request one of these Azure roles from your Azure administrator:
-- `Azure Kubernetes Service Cluster User Role` (minimum)
-- `Azure Kubernetes Service Cluster Admin Role` (full access)
-
-#### **Error 2: Cannot List Resources (Kubernetes RBAC Issue)**
-```
-deployments.apps is forbidden: User "YOUR_EMAIL@covetrus.com" cannot list resource "deployments"
-```
-
-**Diagnosis:**
-```powershell
-# First, try to get credentials (requires ARM permission above)
-az aks get-credentials --resource-group k8s-rg-dev-us-c01-pr --name k8s-aks-dev-us-c01-pr
-
-# Convert to Azure AD authentication
-kubelogin convert-kubeconfig -l azurecli
-
-# Check your Kubernetes permissions
-kubectl auth can-i list deployments --all-namespaces
-kubectl auth can-i get pods --namespace dev-cirrus-clientpatient
-kubectl auth can-i "*" "*" # Check if you're cluster admin
-```
-
-**Solution:** Request one of these Kubernetes roles:
-- `Azure Kubernetes Service RBAC Reader` (view workloads)
-- `Azure Kubernetes Service RBAC Writer` (manage workloads)  
-- `Azure Kubernetes Service RBAC Admin` (namespace admin)
-- `Azure Kubernetes Service RBAC Cluster Admin` (full cluster)
-
-### **🔧 Self-Diagnosis Commands**
-
-Run these commands to understand your current access level:
-
-```powershell
-# 1. Check your Azure subscription context
-az account show --output table
-
-# 2. Check your Azure role assignments (ARM level)
-$userEmail = "YOGESH.PAGARE@covetrus.com"
-$subscriptionId = "fd20a199-980a-481e-ae1a-bbf734908912"
-$resourceGroup = "k8s-rg-dev-us-c01-pr"
-$clusterName = "k8s-aks-dev-us-c01-pr"
-
-# Check direct role assignments
-az role assignment list --assignee $userEmail --scope "/subscriptions/$subscriptionId" --output table
-
-# Check resource group level access
-az role assignment list --assignee $userEmail --scope "/subscriptions/$subscriptionId/resourceGroups/$resourceGroup" --output table
-
-# Check cluster-specific access
-az role assignment list --assignee $userEmail --scope "/subscriptions/$subscriptionId/resourceGroups/$resourceGroup/providers/Microsoft.ContainerService/managedClusters/$clusterName" --output table
-
-# 3. Check Azure AD group memberships (groups might have access)
-az ad user show --id $userEmail --query "memberOf[].displayName" --output table
-
-# 4. If you can get credentials, check Kubernetes RBAC
-az aks get-credentials --resource-group $resourceGroup --name $clusterName --overwrite-existing
-kubelogin convert-kubeconfig -l azurecli
-
-# Test specific permissions
-kubectl auth can-i list deployments
-kubectl auth can-i list pods --namespace dev-cirrus-clientpatient
-kubectl auth can-i create deployments --namespace dev-cirrus-clientpatient
-kubectl auth can-i "*" "*" --all-namespaces
-
-# List your effective permissions
-kubectl auth can-i --list --namespace dev-cirrus-clientpatient
-```
-
-### **🎯 What to Request from Your Administrator**
-
-**For Read-Only Access (View workloads in Dynatrace/Portal):**
-```
-Azure Role: "Azure Kubernetes Service Cluster User Role"
-Scope: /subscriptions/fd20a199-980a-481e-ae1a-bbf734908912/resourceGroups/k8s-rg-dev-us-c01-pr/providers/Microsoft.ContainerService/managedClusters/k8s-aks-dev-us-c01-pr
-
-Kubernetes Role: "Azure Kubernetes Service RBAC Reader" 
-Scope: Cluster-wide or specific namespaces (dev-cirrus-clientpatient, etc.)
-```
-
-**For Development Access (Deploy & manage your microservices):**
-```
-Azure Role: "Azure Kubernetes Service Cluster User Role"
-Kubernetes Role: "Azure Kubernetes Service RBAC Writer"
-Scope: Namespaces related to your microservices
-```
-
-**For Full Access (Debug any issues, emergency fixes):**
-```
-Azure Role: "Azure Kubernetes Service Cluster Admin Role"
-Kubernetes Role: "Azure Kubernetes Service RBAC Cluster Admin"
-```
-
-### **⚡ Emergency Access Pattern**
-
-If you need immediate access for troubleshooting:
-
-1. **Contact Platform Team:** They can temporarily grant elevated permissions
-2. **Use Harness Console:** Most operations can be done through Harness UI without direct kubectl access
-3. **Use Azure Portal:** Basic workload viewing is available in Azure Portal under Kubernetes resources
-
-**2. Authentication Flow (After Getting Permissions):**
-```bash
-# Step 1: Azure login
-az login
-# Authenticates you with Azure AD
-
-# Step 2: Select subscription  
-az account set --subscription f5bf114d-c655-458b-b1dd-2ed2aab5ce46
-
-# Step 3: Get cluster credentials
-az aks get-credentials --resource-group k8s-rg-dev-us-c01-pr --name k8s-aks-dev-us-c01-pr
-
-# Step 4: Convert to Azure AD authentication
-kubelogin convert-kubeconfig -l azurecli
-
-# Step 5: Test access
-kubectl get deployments --all-namespaces=true
-```
-
-**3. What Happens Behind the Scenes:**
-```yaml
-Your kubectl command:
-  ↓ (via GlobalProtect VPN to corporate network)
-Private DNS resolution: 
-  ↓ (10.62.0.4 = k8s-aks-dev-us-c01-pr-f44fv32n...)
-API Server endpoint:
-  ↓ (Azure AD token validation)
-Kubernetes RBAC check:
-  ↓ (your permissions verified)
-API Server processes request:
-  ↓ (talks to etcd, scheduler, etc.)
-Response back to you:
-  ↓ (cluster information/status)
-```
-
-#### **Why This Security Model?**
-
-**Enterprise Requirements:**
-- **Zero Trust**: No public internet access to cluster management
-- **Identity Integration**: Uses corporate Azure AD for authentication  
-- **Audit Trail**: All cluster access is logged and traceable
-- **Network Segregation**: Management traffic isolated from application traffic
-
-**From Our Original Study Connection:**
-- **API Server**: Still the single entry point (as we learned)
-- **Private vs Public**: Production enhancement for security
-- **RBAC**: Enterprise-grade permissions vs basic authentication
-
-This security model ensures that cluster management is as secure as accessing any other corporate system!
 
 ---
 
@@ -1188,7 +1021,7 @@ ingress:
     primary:
       enabled: true
       path: /pims/clientpatient-api/
-      # External access: https://api.dev.core.covetrus.com/pims/clientpatient-api/
+      # External access: https://gateway-dev.cvetgss.io/pims/clientpatient-api/
 ```
 
 **Same Pods, Different Access Methods:**
@@ -1955,7 +1788,7 @@ ingress:
 - Object: `dev-clientpatient-api-primary`
 - Type: Kong Gateway route (enhanced LoadBalancer)
 - Purpose: External internet access
-- Access: `https://api.dev.core.covetrus.com/pims/clientpatient-api/`
+- Access: `https://gateway-dev.cvetgss.io/pims/clientpatient-api/`
 
 #### **3. Decision Matrix from Template Files**
 
@@ -2045,7 +1878,7 @@ metadata:
     konghq.com/plugins: "rate-limiting, auth"  # ← Kong-specific annotations
 spec:
   rules:
-  - host: api.dev.core.covetrus.com
+  - host: gateway-dev.cvetgss.io
     http:
       paths:
       - path: /pims/clientpatient-api/
@@ -2435,7 +2268,7 @@ ClientPatient API: https://api.prod.core.covetrus.com/pims/clientpatient-api/
 ```bash
 # Issue: Kong Gateway not reachable
 # Check: VPN connection (if accessing from corporate network)
-# Check: DNS resolution for api.dev.core.covetrus.com
+# Check: DNS resolution for gateway-dev.cvetgss.io
 ```
 
 **404 Not Found:**
