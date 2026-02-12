@@ -2092,6 +2092,214 @@ ingress:
 
 ### **🧪 Testing Kong Gateway Endpoints with Postman**
 
+#### **🏗️ How Gateway URLs Are Constructed - Step by Step**
+
+Let me explain exactly how we derive the gateway URLs using your ClientPatient API as an example:
+
+**1. DNS Infrastructure Setup:**
+```
+Cluster: k8s-aks-dev-us-c01-pr
+CNAME Record: k8s-aks-dev-us-c01-pr.cvetgss.io  
+CNAME Value: k8s-ingress-ip-dev-us-c01-pr.centralus.cloudapp.azure.com
+
+What this means:
+├── k8s-aks-dev-us-c01-pr.cvetgss.io (friendly domain name)
+│   ↓ resolves to
+└── k8s-ingress-ip-dev-us-c01-pr.centralus.cloudapp.azure.com (actual Azure Load Balancer)
+```
+
+**2. Kong Gateway Deployment:**
+```
+Cluster: k8s-aks-dev-us-c01-pr
+Gateway Type: External  
+Product Type: Enterprise
+Namespace: dev-kong-ent
+IngressClass: kong-ent-azure
+
+What this creates:
+├── External Gateway (internet-accessible)
+├── Kong Enterprise features (advanced routing, auth, plugins)
+├── Deployed in dev-kong-ent namespace
+└── Uses kong-ent-azure ingress class for routing
+```
+
+**3. Gateway Domain Mapping:**
+```
+Pattern: gateway-{environment}.cvetgss.io
+├── DEV: gateway-dev.cvetgss.io
+├── QA: gateway-qa.cvetgss.io  
+├── INT: gateway-int.cvetgss.io
+└── PROD: gateway-prod.cvetgss.io
+
+Behind the scenes:
+gateway-dev.cvetgss.io → k8s-aks-dev-us-c01-pr.cvetgss.io → Azure Load Balancer
+```
+
+#### **🌐 Complete URL Construction Process**
+
+**Step 1: Base Gateway Domain**
+```
+Environment: DEV
+Base Domain: gateway-dev.cvetgss.io
+```
+
+**Step 2: Add Ingress Path (from your values.yaml)**
+```yaml
+ingress:
+  routes:
+    primary:
+      enabled: true
+      path: /pims/clientpatient-api/
+```
+**Result:** `gateway-dev.cvetgss.io/pims/clientpatient-api/`
+
+**Step 3: Add API Endpoints (from your application)**
+```
+Health Check: /api/v1/ping
+Clients: /api/v1/clients
+```
+**Final URLs:**
+- `https://gateway-dev.cvetgss.io/pims/clientpatient-api/api/v1/ping`
+- `https://gateway-dev.cvetgss.io/pims/clientpatient-api/api/v1/clients`
+
+#### **🔄 Traffic Flow Analysis**
+
+```
+Complete Request Flow:
+┌─────────────────────────────────────────────────────────────────────┐
+│ 1. Browser/Postman Request                                         │
+│    https://gateway-dev.cvetgss.io/pims/clientpatient-api/api/v1/ping│
+└─────────────────────────────────────────────────────────────────────┘
+                                    ↓
+┌─────────────────────────────────────────────────────────────────────┐
+│ 2. DNS Resolution                                                   │
+│    gateway-dev.cvetgss.io → k8s-aks-dev-us-c01-pr.cvetgss.io      │
+│                            → k8s-ingress-ip-dev-us-c01-pr...       │
+└─────────────────────────────────────────────────────────────────────┘
+                                    ↓
+┌─────────────────────────────────────────────────────────────────────┐
+│ 3. Azure Load Balancer                                             │
+│    Routes to Kong Gateway pods in dev-kong-ent namespace           │
+└─────────────────────────────────────────────────────────────────────┘
+                                    ↓
+┌─────────────────────────────────────────────────────────────────────┐
+│ 4. Kong Gateway (Enterprise)                                       │
+│    - Matches path: /pims/clientpatient-api/                        │
+│    - Applies auth, rate limiting, etc.                             │
+│    - Routes to ClientPatient API service                           │
+└─────────────────────────────────────────────────────────────────────┘
+                                    ↓
+┌─────────────────────────────────────────────────────────────────────┐
+│ 5. ClientPatient API Pod                                           │
+│    - Receives: /api/v1/ping (path stripped by Kong)                │
+│    - Returns response                                               │
+└─────────────────────────────────────────────────────────────────────┘
+```
+
+#### **🚨 Why I Identified gateway-dev.cvetgss.io**
+
+**Evidence from your example:**
+```
+You provided: https://gateway-dev.cvetgss.io/pims/identity-portal/api/v1.0/User/getUserProfileDetails/...
+
+Pattern Analysis:
+├── Base: gateway-dev.cvetgss.io (external gateway)
+├── Service Path: /pims/identity-portal/  
+├── API Path: /api/v1.0/User/getUserProfileDetails/
+└── Parameter: yogeshpagarein@gmail.com
+
+Applied to ClientPatient:
+├── Base: gateway-dev.cvetgss.io (same external gateway)
+├── Service Path: /pims/clientpatient-api/ (from your ingress config)
+├── API Path: /api/v1/ping (standard .NET health check)
+└── Result: https://gateway-dev.cvetgss.io/pims/clientpatient-api/api/v1/ping
+```
+
+#### **🔍 Alternative Gateway Types**
+
+Based on your DNS records, there are multiple gateway access methods:
+
+**1. External Gateway (Public Internet)**
+```
+URL: https://gateway-dev.cvetgss.io/pims/clientpatient-api/api/v1/ping
+Access: No VPN required
+Use Case: External API consumers, public endpoints
+```
+
+**2. Internal Gateway (VPN Required)**
+```  
+URL: https://k8s-gateway-oss-internal-dev-us-c01.cvetgss.io/pims/clientpatient-api/api/v1/ping
+Host Entry: 10.62.0.8    k8s-gateway-oss-internal-dev-us-c01.cvetgss.io
+Access: VPN + hosts file required
+Use Case: Internal development, debugging
+```
+
+**3. Direct Cluster Access (VPN Required)**
+```
+URL: https://k8s-aks-dev-us-c01-pr.cvetgss.io/pims/clientpatient-api/api/v1/ping  
+Host Entry: Not needed (proper DNS)
+Access: VPN required
+Use Case: Direct cluster debugging
+```
+
+#### **🧪 Postman Testing Configuration**
+
+**Recommended Setup (External Gateway):**
+```
+Method: GET
+URL: https://gateway-dev.cvetgss.io/pims/clientpatient-api/api/v1/ping
+
+Headers:
+├── Authorization: Bearer <your-jwt-token>
+├── Content-Type: application/json
+└── Accept: application/json
+
+Environment Variables (create in Postman):
+├── gateway_base_url: https://gateway-dev.cvetgss.io
+├── clientpatient_path: /pims/clientpatient-api
+├── api_version: /api/v1
+└── Complete URL: {{gateway_base_url}}{{clientpatient_path}}{{api_version}}/ping
+```
+
+**Alternative Setup (Internal Gateway):**
+```
+Method: GET  
+URL: https://k8s-gateway-oss-internal-dev-us-c01.cvetgss.io/pims/clientpatient-api/api/v1/ping
+
+Prerequisites:
+1. Connect to GlobalProtect VPN
+2. Add to hosts file: 10.62.0.8    k8s-gateway-oss-internal-dev-us-c01.cvetgss.io
+
+Use Case: When external gateway is not accessible
+```
+
+#### **🔧 Testing Commands for Validation**
+
+**Quick Connectivity Tests:**
+```bash
+# Test external gateway (should work from anywhere)
+curl -k https://gateway-dev.cvetgss.io/pims/clientpatient-api/api/v1/ping
+
+# Test internal gateway (VPN + hosts file required)  
+curl -k https://k8s-gateway-oss-internal-dev-us-c01.cvetgss.io/pims/clientpatient-api/api/v1/ping
+
+# Test direct cluster access (VPN required)
+curl -k https://k8s-aks-dev-us-c01-pr.cvetgss.io/pims/clientpatient-api/api/v1/ping
+```
+
+**DNS Resolution Verification:**
+```bash
+# Verify external gateway DNS
+nslookup gateway-dev.cvetgss.io
+
+# Verify cluster DNS (should resolve to Azure Load Balancer)
+nslookup k8s-aks-dev-us-c01-pr.cvetgss.io
+
+# Should return: k8s-ingress-ip-dev-us-c01-pr.centralus.cloudapp.azure.com
+```
+
+This architecture provides **multiple access paths** to the same service, each optimized for different use cases!
+
 **Question: Can you call `dev-clientpatient-api-primary` from Postman?**
 
 **Answer: Yes! But you use the Kong Gateway URL, not the Kubernetes object name directly.**
