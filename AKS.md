@@ -451,25 +451,17 @@ Azure Function Call Flow:
 
 📊 COMPLETE REQUEST FLOW DIAGRAM:
 ```
-┌─────────────────┐    ┌─────────────────┐    ┌─────────────────┐    ┌─────────────────┐
-│ Azure Function  │    │ Function Mesh   │    │   ClusterIP     │    │ ClientPatient   │
-│      Pod        │──▶ │    Sidecar      │──▶ │    Service      │──▶ │    API Pod      │
-│                 │    │ (Auth Check)    │    │(Load Balance)   │    │ (via Mesh)     │
-└─────────────────┘    └─────────────────┘    └─────────────────┘    └─────────────────┘
-        ↓                        ↓                        ↓                        ↓
-1. Initiates call        2. Checks permissions    3. Routes to pod      4. Receives authorized
-   to ClusterIP             (BEFORE forwarding)      (Standard K8s)           request
+Azure Function Pod → Function Mesh Sidecar → ClusterIP Service → ClientPatient API Pod
+                           (Auth Check)       (Load Balance)      (via Mesh Sidecar)
 
-DETAILED FLOW EXPLANATION:
-• Step 1: Azure Function makes call to dev-clientpatient-api-svc.namespace.svc.cluster.local
-• Step 2: Function's mesh sidecar validates identity against MeshTrafficPermission
-• Step 3: ClusterIP service load-balances to available ClientPatient API pods  
-• Step 4: API pod receives pre-authorized traffic through its mesh sidecar
+STEP-BY-STEP FLOW:
+1. Azure Function Pod initiates call to dev-clientpatient-api-svc.namespace.svc.cluster.local
+2. Function's mesh sidecar validates identity against MeshTrafficPermission (BEFORE forwarding)
+3. ClusterIP service load-balances to available ClientPatient API pods (Standard K8s routing)
+4. API pod receives pre-authorized traffic through its mesh sidecar
 
-SIMPLIFIED FLOW:
-Azure Function Pod → Mesh Auth → ClusterIP Service → API Pod
-                         ↑             ↑              ↑
-                   (Permission)   (Routing)    (Application)
+SIMPLIFIED:
+Function → Mesh Auth → Service → API Pod
 ```
 ```
 
