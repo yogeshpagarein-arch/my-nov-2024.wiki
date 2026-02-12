@@ -481,6 +481,125 @@ Azure Function Pod → (Mesh Permission Check) → ClientPatient API Pod
 - Requires MeshTrafficPermission resources
 ```
 
+## 🌐 **Kong Gateway Architecture**
+
+### **External vs Internal Gateway Access**
+
+Kong Gateway provides two access methods to the **same backend services**:
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                        AKS Cluster                         │
+│                                                             │
+│  ┌──────────────────┐    ┌─────────────────────────────────┐│
+│  │   Kong Gateway   │    │        Backend Services        ││
+│  │   (Single Pod)   │────│                                ││
+│  │                  │    │  ┌─────────────────────────────┐││
+│  │ - External route │    │  │ ClientPatient API           ││
+│  │ - Internal route │    │  │ (ClusterIP Service)         ││
+│  │                  │    │  │ 10.244.1.5:80              ││
+│  └──────────────────┘    │  └─────────────────────────────┘││
+│           │              │  ┌─────────────────────────────┐││
+│           │              │  │ Settings API                ││
+│           └──────────────┼──│ (ClusterIP Service)         ││
+│                          │  │ 10.244.1.6:80              ││
+│                          │  └─────────────────────────────┘││
+│                          └─────────────────────────────────┘│
+└─────────────────────────────────────────────────────────────┘
+             │                           │
+             │                           │
+      ┌──────▼──────┐               ┌────▼────┐
+      │  External   │               │Internal │
+      │   Access    │               │ Access  │
+      └─────────────┘               └─────────┘
+            │                           │
+    ┌───────▼──────┐              ┌─────▼─────┐
+    │ Public Load  │              │Private IP │
+    │ Balancer     │              │10.62.0.8  │
+    │ (Azure LB)   │              │(hosts file)│
+    └──────────────┘              └───────────┘
+            │                           │
+    ┌───────▼──────┐              ┌─────▼─────┐
+    │gateway-dev   │              │k8s-gateway│
+    │.cvetgss.io   │              │-oss-internal│
+    │              │              │-dev.cvetgss.io│
+    └──────────────┘              └───────────┘
+```
+
+### **Gateway Access Types**
+
+#### **🌐 External Gateway (Public Internet)**
+- **URL Pattern:** `https://gateway-{env}.cvetgss.io`
+- **Example:** `https://gateway-dev.cvetgss.io/pims/clientpatient-api/api/v1/ping`
+- **Access Control:** Cloudflare, GlobalProtect VPN, Pingdom, ImpervaWAF
+- **Port:** 443 (HTTPS) only
+- **Flow:** `Internet → Cloudflare → Azure Load Balancer → Kong Gateway → ClusterIP Service`
+
+#### **🏠 Internal Gateway (Private Network)**
+- **URL Pattern:** `https://k8s-gateway-oss-internal-{env}-us-c01.cvetgss.io`
+- **Example:** `https://k8s-gateway-oss-internal-dev-us-c01.cvetgss.io/pims/clientpatient-api/api/v1/ping`
+- **Access Control:** VPN/Corporate network required
+- **Host File Required:** `10.62.0.8 k8s-gateway-oss-internal-dev-us-c01.cvetgss.io`
+- **Flow:** `VPN/Corporate Network → Private IP → Kong Gateway → ClusterIP Service`
+
+### **Key Architecture Points**
+
+1. **Single Kong Gateway Pod** handles both external and internal traffic
+2. **Same routing rules** apply to both entry points  
+3. **Same backend ClusterIP services** for both access methods
+4. **Different entry points** for security and performance reasons:
+   - **External:** Restricted access through security layers
+   - **Internal:** Direct access for development and troubleshooting
+
+### **URL Structure Comparison**
+
+| Phase | URL Pattern | Example |
+|-------|-------------|---------|
+| **Current (Linux App Services)** | `https://pims-{service}-{env}.cvetgss.io` | `https://pims-clientpatient-api-dev.cvetgss.io/api/v1/ping` |
+| **Future AKS (External Gateway)** | `https://gateway-{env}.cvetgss.io/pims/{service}` | `https://gateway-dev.cvetgss.io/pims/clientpatient-api/api/v1/ping` |
+| **Future AKS (Internal Gateway)** | `https://k8s-gateway-oss-internal-{env}-us-c01.cvetgss.io/pims/{service}` | `https://k8s-gateway-oss-internal-dev-us-c01.cvetgss.io/pims/clientpatient-api/api/v1/ping` |
+
+### **DNS & Host File Configuration**
+
+#### **External Gateway (Public DNS)**
+```
+# Public DNS CNAME Records
+k8s-aks-dev-us-c01-pr.cvetgss.io → k8s-ingress-ip-dev-us-c01-pr.centralus.cloudapp.azure.com
+k8s-aks-qa-us-c01-pr.cvetgss.io → k8s-ingress-ip-qa-us-c01-pr.centralus.cloudapp.azure.com
+k8s-aks-prod-us-c01-pr.cvetgss.io → k8s-ingress-ip-prod-us-c01-pr.centralus.cloudapp.azure.com
+```
+
+#### **Internal Gateway (Host File Entries)**
+```
+# Add to C:\Windows\System32\drivers\etc\hosts
+10.62.0.8    k8s-gateway-oss-internal-dev-us-c01.cvetgss.io
+10.62.128.8  k8s-gateway-oss-internal-qa-us-c01.cvetgss.io  
+10.64.0.10   k8s-gateway-oss-internal-prod-us-c01-pr.cvetgss.io
+10.65.0.10   k8s-gateway-oss-internal-prod-us-c01-fa.cvetgss.io
+```
+
+### **Authentication Flow**
+
+#### **Kong Gateway Authentication Process**
+1. **Client provides:** `context_user_key` + `auth0_token` 
+2. **Kong Gateway:** Uses these to obtain an `authz_token`
+3. **Kong Gateway:** Forwards request with the `authz_token` to backend API
+4. **Backend API:** Validates the `authz_token`
+
+```bash
+# Example Authentication Headers
+curl -H "context_user_key: 4b851470-c8ab-401e-afb4-d1e6914ebc5c" \
+     -H "Authorization: Bearer {original_auth0_token}" \
+     "https://gateway-dev.cvetgss.io/pims/clientpatient-api/api/v1/clients/{clientKey}"
+```
+
+#### **Why Two Gateways?**
+
+1. **Security:** External access restricted through Cloudflare/WAF
+2. **Performance:** Internal access bypasses internet routing  
+3. **Troubleshooting:** Internal access works even if external security layers fail
+4. **Development:** Developers on VPN can test directly without going through Cloudflare
+
 #### **🔗 ClusterIP Service + Service Mesh Integration**
 
 **Yes, ClusterIP services ARE controlled by mesh! Here's exactly how:**
@@ -2327,9 +2446,32 @@ ClientPatient API: https://api.prod.core.covetrus.com/pims/clientpatient-api/
 
 **401 Unauthorized:**
 ```bash
-# Issue: Authentication required
-# Solution: Add Bearer token or API key
-# Check: Token expiration and permissions
+# Issue: Authentication required or token invalid
+# Common causes and solutions:
+
+# 1. Check token format in Postman
+Header: Authorization
+Value: Bearer YOUR_TOKEN_HERE
+# ❌ Don't include quotes around the token
+# ❌ Don't add "Bearer" in the value if using Bearer Type in Postman
+
+# 2. Verify token is valid
+# Test with curl first:
+curl -H "Authorization: Bearer YOUR_TOKEN" https://gateway-dev.cvetgss.io/pims/clientpatient-api/api/v1/ping
+
+# 3. Check token expiration
+# JWT tokens typically expire every hour
+# Get fresh token from your auth service
+
+# 4. Verify token permissions
+# Ensure token has access to ClientPatient API resources
+# Check token claims/scopes
+
+# 5. Test internal gateway (if VPN connected)
+curl -H "Authorization: Bearer YOUR_TOKEN" https://k8s-gateway-oss-internal-dev-us-c01.cvetgss.io/pims/clientpatient-api/api/v1/ping
+
+# 6. Debug with verbose output
+curl -v -H "Authorization: Bearer YOUR_TOKEN" https://gateway-dev.cvetgss.io/pims/clientpatient-api/api/v1/ping
 ```
 
 **500 Internal Server Error:**
