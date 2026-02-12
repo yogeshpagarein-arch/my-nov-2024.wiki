@@ -333,11 +333,12 @@ Service A → Direct Network Call → Service B
 Service A → [Mesh Proxy] → [Permission Check] → [Mesh Proxy] → Service B
                 ↑                                        ↑
          Sidecar Container                        Sidecar Container
+         (One per Pod)                           (One per Pod)
 ```
 
 #### **🏗️ How Mesh Works in Practice**
 
-**Each Pod Gets a "Sidecar" Container:**
+**Each Pod Gets Exactly ONE "Sidecar" Container:**
 ```
 Your Pod:
 ┌─────────────────────────────────────────┐
@@ -439,9 +440,26 @@ Azure Function Call Flow:
 2. Function needs to call ClientPatient API
 3. Function's mesh sidecar intercepts the call
 4. Sidecar presents identity: "dev-clientpatient-client-stateconsumer"
-5. ClientPatient API mesh sidecar checks permissions
-6. Match found in allowed_services → ALLOW
-7. Call proceeds to ClientPatient API
+5. Mesh permission check: Match found in allowed_services → ALLOW
+6. Authorized request sent to ClientPatient ClusterIP Service
+7. ClusterIP Service forwards request to ClientPatient API pod
+8. ClientPatient API pod's mesh sidecar receives the pre-authorized request
+9. Call proceeds to ClientPatient API application
+
+🔍 CLARIFICATION: ClientPatient API pod receives requests through ClusterIP Service
+   The service acts as a load balancer/router between the mesh authorization and the API pod
+
+📊 COMPLETE REQUEST FLOW DIAGRAM:
+```
+┌─────────────────┐    ┌─────────────────┐    ┌─────────────────┐    ┌─────────────────┐
+│ Azure Function  │    │ Function Mesh   │    │ ClusterIP       │    │ ClientPatient   │
+│ Pod             │───▶│ Sidecar         │───▶│ Service         │───▶│ API Pod         │
+│                 │    │ (Auth Check)    │    │ (Load Balance)  │    │ (via Mesh)      │
+└─────────────────┘    └─────────────────┘    └─────────────────┘    └─────────────────┘
+      ↑                        ↑                        ↑                        ↑
+1. Initiates call      2. Checks permissions    3. Routes to pod       4. Receives authorized
+   to ClusterIP           (BEFORE forwarding)      (Standard K8s)         request
+```
 ```
 
 #### **🌐 Gateway vs Mesh - How They Work Together**
@@ -474,7 +492,17 @@ Azure Function Pod → ClusterIP Service → ClientPatient API Pod
 ```
 Azure Function Pod → [Mesh Sidecar] → ClusterIP Service → [Mesh Sidecar] → ClientPatient API Pod
                             ↑                                     ↑
-                    Permission Check                    Permission Enforcement
+                    Permission Check              Traffic Interception
+                    (BEFORE ClusterIP)           (Already Authorized)
+
+⚠️  IMPORTANT: Each pod has exactly ONE mesh sidecar container
+    The sidecar intercepts ALL network traffic for that pod
+    
+🔍 PERMISSION FLOW:
+   1. Azure Function mesh sidecar checks permission FIRST
+   2. Only authorized traffic reaches ClusterIP Service
+   3. ClusterIP forwards to ClientPatient API pod
+   4. API pod mesh sidecar receives pre-authorized traffic
 ```
 
 **What This Means for Your ClientPatient Service:**
@@ -495,6 +523,8 @@ mesh:
 
 **Traffic Flow Analysis:**
 
+**🔍 COMPLETE FLOW: Function → Mesh Auth → ClusterIP Service → API Pod**
+
 **1. Azure Function Calls ClusterIP Service:**
 ```bash
 # From Azure Function pod:
@@ -504,9 +534,9 @@ curl http://dev-clientpatient-api-svc.dev-cirrus-clientpatient.svc.cluster.local
 1. Function's mesh sidecar intercepts the call
 2. Sidecar checks: "Am I allowed to call this service?"
 3. Mesh checks MeshTrafficPermission: "clientpatient-client-stateconsumer" ✅ ALLOWED
-4. Call proceeds to ClusterIP service
-5. ClusterIP routes to ClientPatient API pod
-6. ClientPatient pod's mesh sidecar accepts the call (permission verified)
+4. ONLY AFTER AUTHORIZATION: Call proceeds to ClusterIP service
+5. ClusterIP service forwards PRE-AUTHORIZED traffic to ClientPatient API pod
+6. ClientPatient pod's mesh sidecar receives the already-authorized call
 ```
 
 **2. Unauthorized Service Calls ClusterIP Service:**
@@ -519,7 +549,10 @@ curl http://dev-clientpatient-api-svc.dev-cirrus-clientpatient.svc.cluster.local
 2. Sidecar checks: "Am I allowed to call this service?"
 3. Mesh checks MeshTrafficPermission: NOT in allowed_services ❌ BLOCKED
 4. Call is rejected BEFORE reaching ClusterIP service
-5. Returns 403/500 error
+5. ClusterIP service NEVER receives the unauthorized request
+6. Returns 403/500 error to the calling pod
+
+🔒 SECURITY: ClusterIP service only ever receives PRE-AUTHORIZED traffic!
 ```
 
 **Key Points:**
@@ -590,6 +623,18 @@ Internet → Kong Gateway → ClientPatient API
 Layer 2: Internal Access (Service Mesh)  
 Azure Function → Mesh Check → ClientPatient API
                ↑ Mesh policies apply here
+               
+🔍 MESH ARCHITECTURE CLARIFICATION:
+Azure Function Pod → [Mesh Sidecar] → ClusterIP Service → [Mesh Sidecar] → ClientPatient API Pod
+                            ↑                                     ↑
+                    Permission Check              Traffic Interception
+                    (BEFORE ClusterIP)           (Already Authorized)
+                    
+📝 KEY POINTS:
+   • There is only ONE mesh sidecar container per pod!
+   • The mesh sidecar (Envoy proxy) handles ALL service-to-service communication for that pod
+   • Permission check happens at SOURCE before reaching ClusterIP Service
+   • ClusterIP Service only forwards PRE-AUTHORIZED traffic
 ```
 
 #### **🎯 Practical Impact on Your Development**
