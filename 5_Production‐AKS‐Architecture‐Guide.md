@@ -638,28 +638,44 @@ spec:
 ```
 
 **Production ClientPatient Pattern:**
+**Production YAML Configuration (from values.yaml):**
 ```yaml
-# values.yaml (Configuration Layer)
+# Real configuration from Cirrus-ClientPatient-Microservice1
 pulse:
-  componentType: api             # Service type
+  componentType: api
 
+# Service Mesh Integration (Advanced networking)
+mesh:
+  enabled: true
+  traffic_permission:
+    allowed_services:
+      - clientpatient-client-stateconsumer
+
+# Kubernetes Service (ClusterIP for internal communication)
 service:
-  enabled: true                  # Configurable enable/disable
+  enabled: true
+  # target_port: 8080 (default)
 
-container:
-  readiness:
-    probe_path: /api/v1/ping     # Configurable health check
-
+# External Access via Kong Gateway (Enhanced LoadBalancer)
 ingress:
   routes:
     primary:
-      enabled: true              # Configurable external access
-      path: /pims/clientpatient-api/  # Configurable path
+      enabled: true
+      path: /pims/clientpatient-api/    # External route path
 
+# Container Configuration
+container:
+  readiness:
+    probe_path: /api/v1/ping          # Health check endpoint
+
+# Environment Variables
 env:
-  config:                        # Configurable environment variables
+  config:
     OutboxSettings__PublisherEnabled: false
     ElasticPoolName: "DeadPool"
+    http20Enabled: true
+  secrets:
+    EvetClient__ApiKey: <+secrets.getValue("dev-eVetACL-ApiKey")>
 ```
 
 #### **4. Why This Evolution?**
@@ -731,45 +747,7 @@ C:\AI-Services\Cirrus-ClientPatient-Microservice1\
 └── platform-infrastructure\           # ONLY cluster creation (separate repo)
 ```
 
-**Production YAML Configuration (from values.yaml):**
-```yaml
-# Real configuration from Cirrus-ClientPatient-Microservice1
-pulse:
-  componentType: api
 
-# Service Mesh Integration (Advanced networking)
-mesh:
-  enabled: true
-  traffic_permission:
-    allowed_services:
-      - clientpatient-client-stateconsumer
-
-# Kubernetes Service (ClusterIP for internal communication)
-service:
-  enabled: true
-  # target_port: 8080 (default)
-
-# External Access via Kong Gateway (Enhanced LoadBalancer)
-ingress:
-  routes:
-    primary:
-      enabled: true
-      path: /pims/clientpatient-api/    # External route path
-
-# Container Configuration
-container:
-  readiness:
-    probe_path: /api/v1/ping          # Health check endpoint
-
-# Environment Variables
-env:
-  config:
-    OutboxSettings__PublisherEnabled: false
-    ElasticPoolName: "DeadPool"
-    http20Enabled: true
-  secrets:
-    EvetClient__ApiKey: <+secrets.getValue("dev-eVetACL-ApiKey")>
-```
 
 **Why Two Harness Directories?**
 
