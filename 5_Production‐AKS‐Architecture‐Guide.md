@@ -698,3 +698,107 @@ Production Result:
 - Automated deployments
 - Rollback capabilities
 
+---
+
+
+### **Application Deployment - Separate from Infrastructure**
+
+#### **Real Production Example: Cirrus-ClientPatient-Microservice**
+
+Based on your Dynatrace observations and the actual `Cirrus-ClientPatient-Microservice1` structure:
+
+**What You See in Dynatrace:**
+```
+Namespace: dev-cirrus-clientpatient
+
+Workloads:
+├── dev-clientpatient-api-deployment (Deployment object - creates pods)
+├── dev-clientpatient-api-primary (Service/Ingress endpoint)
+└── dev-clientpatient-api-svc (ClusterIP Service - internal communication)
+```
+
+**Where Your YAML/Deployment Objects Live:**
+```
+C:\AI-Services\Cirrus-ClientPatient-Microservice1\
+├── API\
+│   └── ClientPatientAPI\
+│       └── .harness\                    # Application deployment config
+│           ├── values.yaml              # Helm values (Kubernetes config)
+│           ├── service\
+│           │   └── clientpatient_api.yaml   # Harness service definition
+│           └── overrides\               # Environment-specific overrides
+├── .harness\                           # Root-level pipeline orchestration
+└── platform-infrastructure\           # ONLY cluster creation (separate repo)
+```
+
+**Production YAML Configuration (from values.yaml):**
+```yaml
+# Real configuration from Cirrus-ClientPatient-Microservice1
+pulse:
+  componentType: api
+
+# Service Mesh Integration (Advanced networking)
+mesh:
+  enabled: true
+  traffic_permission:
+    allowed_services:
+      - clientpatient-client-stateconsumer
+
+# Kubernetes Service (ClusterIP for internal communication)
+service:
+  enabled: true
+  # target_port: 8080 (default)
+
+# External Access via Kong Gateway (Enhanced LoadBalancer)
+ingress:
+  routes:
+    primary:
+      enabled: true
+      path: /pims/clientpatient-api/    # External route path
+
+# Container Configuration
+container:
+  readiness:
+    probe_path: /api/v1/ping          # Health check endpoint
+
+# Environment Variables
+env:
+  config:
+    OutboxSettings__PublisherEnabled: false
+    ElasticPoolName: "DeadPool"
+    http20Enabled: true
+  secrets:
+    EvetClient__ApiKey: <+secrets.getValue("dev-eVetACL-ApiKey")>
+```
+
+**Why Two Harness Directories?**
+
+**Root `.harness/` (Microservice Level):**
+- **Pipeline Orchestration**: Coordinates deployment of multiple components
+- **Cross-component Dependencies**: API → BFF → FrontEnd deployment order
+- **Infrastructure Integration**: Links to cluster infrastructure
+- **Multi-environment Promotion**: DEV → QA → INT → PROD workflows
+
+**API `.harness/` (Component Level):**
+- **Component-specific Configuration**: API container settings, health checks
+- **Service Definition**: Kubernetes Service, Ingress, ConfigMaps
+- **Environment Overrides**: Different settings per environment
+- **Artifact Management**: Container image versions and registries
+
+```
+Deployment Hierarchy:
+┌─────────────────────────────────────────────────────────────────┐
+│ Root .harness/ (Microservice Orchestration)                     │
+│  ├── Coordinates API + BFF + FrontEnd deployment               │
+│  ├── Manages environment promotion                             │
+│  └── Handles cross-service dependencies                        │
+└─────────────────────────────────────────────────────────────────┘
+                              ↓
+┌─────────────────────────────────────────────────────────────────┐
+│ API/.harness/ (Component Configuration)                         │
+│  ├── Kubernetes Service: ClusterIP for internal communication  │
+│  ├── Kong Ingress: /pims/clientpatient-api/ for external access│
+│  ├── Service Mesh: Traffic permissions and security            │
+│  └── Container: Health checks, environment variables           │
+└─────────────────────────────────────────────────────────────────┘
+```
