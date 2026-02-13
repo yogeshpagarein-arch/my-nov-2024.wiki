@@ -195,11 +195,40 @@ Kong Gateway Pod → One ClusterIP service for internal communication
 └── ClusterIP Service → API Pods
 ```
 
-**Production Pattern (Dual ClusterIP):**
+**Production Pattern (Dual ClusterIP for YOUR ClientPatient API):**
 ```
-Kong Gateway Pod
-├── dev-clientpatient-api-svc (ClusterIP: 10.234.241.80) ← Standard Kubernetes service
-└── dev-clientpatient-api-primary (ClusterIP: 10.234.241.251) ← Kong Gateway route configuration
+AKS Cluster (k8s-aks-dev-us-c01-pr)
+├── Kong Gateway Pods (in kong-gateway-oss-internal namespace) ← Separate gateway pods
+├── Kong Gateway Pods (in dev-kong-ent namespace) ← Separate gateway pods
+└── YOUR ClientPatient API:
+    ├── dev-clientpatient-api-svc (ClusterIP: 10.234.241.80) ← Your actual API pods
+    └── dev-clientpatient-api-primary (ClusterIP: 10.234.241.251) ← Route config for Kong Gateway
+```
+
+**IMPORTANT CLARIFICATION:**
+
+**Kong Gateway Pods are SEPARATE from your ClientPatient API pods:**
+
+1. **Kong Gateway Pods**: 
+   - Run in `kong-gateway-oss-internal` namespace (Internal Gateway)
+   - Run in `dev-kong-ent` namespace (External Gateway)
+   - These are the actual Kong Gateway application pods
+
+2. **Your ClientPatient API Pods**:
+   - Run in `dev-cirrus-clientpatient` namespace
+   - Your C# microservice application
+   - Behind `dev-clientpatient-api-svc` service
+
+3. **Route Configuration Service (BELONGS TO YOUR API):**
+   - `dev-clientpatient-api-primary` is **part of your ClientPatient microservice**
+   - **Not part of Kong Gateway pods**
+   - Contains Kong Gateway routing configuration
+   - Kong Gateway **reads** this configuration to know how to route to your API
+   - Points to your actual service: `dev-clientpatient-api-svc`
+
+**Traffic Flow:**
+```
+Request → Kong Gateway Pods → dev-clientpatient-api-primary (reads config) → dev-clientpatient-api-svc → Your API Pods
 ```
 
 **Why This Architecture is More Complex:**
@@ -247,6 +276,70 @@ Kong Gateway:
 ---
 
 ## **SECTION 3: Internal vs External Gateway Configuration**
+
+### Understanding Gateway Architecture in AKS
+
+**Yes, both Internal and External Gateways are part of AKS!**
+
+**AKS Cluster Structure:**
+```
+k8s-aks-dev-us-c01-pr (Your AKS Cluster)
+├── kong-gateway-oss-internal namespace
+│   └── Kong Gateway Pods (Internal) ← OSS version for development
+├── dev-kong-ent namespace  
+│   └── Kong Gateway Pods (External) ← Enterprise version for production
+├── dev-cirrus-clientpatient namespace
+│   └── Your ClientPatient API Pods ← Your actual microservice
+└── Other namespaces with other microservices...
+```
+
+**What are Internal vs External Gateways?**
+
+**Internal Gateway Configuration:**
+- **Purpose**: Development and internal testing access
+- **Namespace**: `kong-gateway-oss-internal` 
+- **Access**: Private network only (VPN required)
+- **URL**: `k8s-gateway-oss-internal-dev-us-c01.cvetgss.io`
+- **Kong Version**: OSS (Open Source)
+
+**External Gateway Configuration:**
+- **Purpose**: Production internet-facing access
+- **Namespace**: `dev-kong-ent`
+- **Access**: Public internet (when configured)
+- **URL**: `gateway-dev.cvetgss.io`
+- **Kong Version**: Enterprise (advanced features)
+
+### Understanding Gateway Architecture in AKS
+
+**Yes, both Internal and External Gateways are part of AKS!**
+
+**AKS Cluster Structure:**
+```
+k8s-aks-dev-us-c01-pr (Your AKS Cluster)
+├── kong-gateway-oss-internal namespace
+│   └── Kong Gateway Pods (Internal) ← OSS version for development
+├── dev-kong-ent namespace  
+│   └── Kong Gateway Pods (External) ← Enterprise version for production
+├── dev-cirrus-clientpatient namespace
+│   └── Your ClientPatient API Pods ← Your actual microservice
+└── Other namespaces with other microservices...
+```
+
+**What are Internal vs External Gateways?**
+
+**Internal Gateway Configuration:**
+- **Purpose**: Development and internal testing access
+- **Namespace**: `kong-gateway-oss-internal` 
+- **Access**: Private network only (VPN required)
+- **URL**: `k8s-gateway-oss-internal-dev-us-c01.cvetgss.io`
+- **Kong Version**: OSS (Open Source)
+
+**External Gateway Configuration:**
+- **Purpose**: Production internet-facing access
+- **Namespace**: `dev-kong-ent`
+- **Access**: Public internet (when configured)
+- **URL**: `gateway-dev.cvetgss.io`
+- **Kong Version**: Enterprise (advanced features)
 
 ### Internal Gateway Configuration
 
@@ -354,13 +447,21 @@ CNAME value: k8s-ingress-ip-dev-us-c01-pr.centralus.cloudapp.azure.com
 - **Points to**: `k8s-ingress-ip-dev-us-c01-pr.centralus.cloudapp.azure.com` (Azure Load Balancer)
 - **Purpose**: Routes traffic from DNS name to Azure Load Balancer
 
-**Traffic Flow:**
+**Traffic Flow (Clarified):**
 ```
 1. User requests: gateway-dev.cvetgss.io
-2. Cloudflare DNS: Points to Azure Load Balancer
-3. Azure Load Balancer: Routes to Kong Gateway
-4. Kong Gateway: Routes to API services
+2. Cloudflare DNS: Points to Azure Load Balancer (for Kong Gateway External pods)
+3. Azure Load Balancer: Routes to Kong Gateway External pods (dev-kong-ent namespace)
+4. Kong Gateway External: Reads route config from dev-clientpatient-api-primary
+5. Kong Gateway External: Forwards to dev-clientpatient-api-svc (your API)
+6. dev-clientpatient-api-svc: Load balances to your ClientPatient API pods
 ```
+
+**Key Relationships:**
+- **Cloudflare**: Only manages DNS for Kong Gateway External access (not your API directly)
+- **Azure Load Balancer**: Only serves Kong Gateway External pods (dev-kong-ent), not your API directly
+- **dev-clientpatient-api-primary**: Belongs to your API but contains Kong routing config
+- **dev-clientpatient-api-svc**: Your actual API service (ClusterIP: 10.234.241.80)
 
 ---
 
@@ -368,7 +469,13 @@ CNAME value: k8s-ingress-ip-dev-us-c01-pr.centralus.cloudapp.azure.com
 
 ### What is dev-clientpatient-api-primary?
 
-**dev-clientpatient-api-primary** is a **Kubernetes Service** that contains **Kong Gateway routing rules**.
+**dev-clientpatient-api-primary** is a **Kubernetes Service that belongs to YOUR ClientPatient API** (not Kong Gateway) but contains **routing configuration for Kong Gateway**.
+
+**Key Points:**
+- **Owner**: Part of your ClientPatient microservice deployment
+- **Purpose**: Contains route configuration that Kong Gateway reads
+- **Function**: Tells Kong Gateway how to route requests to your API
+- **Namespace**: Lives in your `dev-cirrus-clientpatient` namespace
 
 ```yaml
 apiVersion: v1
@@ -389,6 +496,10 @@ spec:
 - **Backend service**: `dev-clientpatient-api-svc` → where to forward requests
 - **Authentication rules**: What tokens are required
 - **Rate limiting**: How many requests allowed
+
+**Answer to your question: YES, dev-clientpatient-api-primary just contains route configuration that Kong Gateway reads and forwards requests to dev-clientpatient-api-svc**
+
+**dev-clientpatient-api-primary is part of ClientPatient API only (not Kong Gateway Pod)**
 
 ### Kong Gateway Route Lookup Process
 
@@ -429,22 +540,28 @@ External Gateway 404: No ingress route configured from CloudFlare to Kong Gatewa
 
 **Required Configuration Steps:**
 
-**Step 1: Azure Load Balancer Setup**
+**Step 1: Azure Load Balancer Setup (For Kong Gateway External Access)**
 ```yaml
-# Create Azure Load Balancer with public IP
+# This creates Azure Load Balancer that points to Kong Gateway External pods
 apiVersion: v1
 kind: Service
 metadata:
-  name: kong-gateway-external
+  name: kong-gateway-external-service
+  namespace: dev-kong-ent  # Kong Gateway External namespace
 spec:
-  type: LoadBalancer
+  type: LoadBalancer  # This creates Azure Load Balancer automatically
   loadBalancerIP: <PUBLIC_IP>
   ports:
   - port: 443
     targetPort: 8443
   selector:
-    app: kong-gateway
+    app: kong-gateway  # Points to Kong Gateway pods in dev-kong-ent
 ```
+
+**What this means:**
+- **Azure Load Balancer**: Automatically created by Kubernetes for Kong Gateway External service
+- **Purpose**: Routes internet traffic to Kong Gateway External pods (dev-kong-ent namespace)
+- **Not your API**: This Load Balancer serves Kong Gateway, not your ClientPatient API directly
 
 **Step 2: Cloudflare DNS Configuration**
 ```
