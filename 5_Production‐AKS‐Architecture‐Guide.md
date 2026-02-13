@@ -716,39 +716,6 @@ Production Result:
 
 ---
 
-
-### **Application Deployment - Separate from Infrastructure**
-
-#### **Real Production Example: Cirrus-ClientPatient-Microservice**
-
-Based on your Dynatrace observations and the actual `Cirrus-ClientPatient-Microservice1` structure:
-
-**What You See in Dynatrace:**
-```
-Namespace: dev-cirrus-clientpatient
-
-Workloads:
-├── dev-clientpatient-api-deployment (Deployment object - creates pods)
-├── dev-clientpatient-api-primary (Service/Ingress endpoint)
-└── dev-clientpatient-api-svc (ClusterIP Service - internal communication)
-```
-
-**Where Your YAML/Deployment Objects Live:**
-```
-C:\AI-Services\Cirrus-ClientPatient-Microservice1\
-├── API\
-│   └── ClientPatientAPI\
-│       └── .harness\                    # Application deployment config
-│           ├── values.yaml              # Helm values (Kubernetes config)
-│           ├── service\
-│           │   └── clientpatient_api.yaml   # Harness service definition
-│           └── overrides\               # Environment-specific overrides
-├── .harness\                           # Root-level pipeline orchestration
-└── platform-infrastructure\           # ONLY cluster creation (separate repo)
-```
-
-
-
 **Why Two Harness Directories?**
 
 **Root `.harness/` (Microservice Level):**
