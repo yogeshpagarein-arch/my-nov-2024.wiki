@@ -119,6 +119,51 @@ Another Pod → dev-clientpatient-api-svc (10.234.241.80) → API pods
 - Automated service creation via Harness templates
 ---
 
+#### **Service Exposure Pattern - Exactly What You're Seeing:**
+
+Your observation is **100% correct**! This matches the pattern we studied:
+
+**Internal Communication (ClusterIP):**
+```yaml
+# dev-clientpatient-api-svc (what you see in Dynatrace)
+service:
+  enabled: true                    # Creates ClusterIP service
+  # Allows other pods to call: http://dev-clientpatient-api-svc:8080
+```
+
+**External Access (Kong Gateway - Enhanced LoadBalancer):**
+```yaml
+# dev-clientpatient-api-primary (what you see in Dynatrace) 
+ingress:
+  routes:
+    primary:
+      enabled: true
+      path: /pims/clientpatient-api/
+      # External access: https://gateway-dev.cvetgss.io/pims/clientpatient-api/
+```
+
+**Same Pods, Different Access Methods:**
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                    Same C# API Pods                             │
+│  ├── Container: covetrus/cirrus-clientpatient-microservice/api  │
+│  ├── Replicas: Multiple pods for high availability              │
+│  └── Health Check: /api/v1/ping                                │
+└─────────────────────────────────────────────────────────────────┘
+                              ↑
+          ┌───────────────────────────────────────┐
+          │                                       │
+    ┌─────────────────┐                 ┌─────────────────┐
+    │ ClusterIP       │                 │ Kong Ingress    │
+    │ Service         │                 │ (LoadBalancer   │
+    │                 │                 │ + Auth)         │
+    │ Internal:       │                 │ External:       │
+    │ Other pods →    │                 │ Internet →      │
+    │ api-svc:8080    │                 │ /pims/client... │
+    └─────────────────┘                 └─────────────────┘
+```
+
+
 ## **SECTION 4: Service Mesh (Internal Security)**
 
 ## Service Mesh Architecture
@@ -571,155 +616,7 @@ Unauthorized Service → ClientPatient API:
 
 
 
-### Infrastructure as Code Implementation
 
-All this cluster infrastructure is deployed using **Terraform** from the `platform-infrastructure` repository:
-
-```
-Repository: C:\AI-Services\platform-infrastructure
-├── azure/
-│   └── k8s-cluster-infra/     # AKS cluster definitions
-│       ├── main.tf            # Cluster and node pool resources
-│       ├── variables.tf       # Environment-specific variables
-│       └── backend/           # Terraform state configuration
-└── .harness/                  # CI/CD pipeline definitions
-    └── Azure-K8S/            # Deployment automation
-```
-
-**Terraform Components:**
-```hcl
-# Example structure (simplified)
-resource "azurerm_kubernetes_cluster" "main" {
-  name     = var.cluster_name
-  location = var.location
-  
-  default_node_pool {
-    name                = "system"
-    node_count         = var.system_node_count
-    vm_size           = "Standard_D2s_v3"
-    type              = "SystemPool"
-  }
-}
-
-resource "azurerm_kubernetes_cluster_node_pool" "user" {
-  name                  = "user"
-  kubernetes_cluster_id = azurerm_kubernetes_cluster.main.id
-  vm_size              = "Standard_D4s_v3"
-  node_count           = var.user_node_count
-  
-  # Spot.io integration through labels and taints
-  node_labels = {
-    "spotinst.io/node-lifecycle" = "spot"
-  }
-}
-```
-
-**Pipeline Integration:**
-- **Terraform**: Defines infrastructure declaratively
-- **Azure-K8S Pipeline**: Automates deployment across environments
-- **Environment Promotion**: DEV → QA → INT → PROD
-- **State Management**: Shared Terraform state in Azure Storage
-
-This connects directly to what we learned about **Infrastructure as Code** patterns in our original study!
-
----
-
-## 🔐 **Cluster Access via Private Endpoints & VPN**
-
-### **Private Endpoint Architecture**
-
-Each cluster has ONE management endpoint (API Server gateway):
-
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                     Management Endpoints                        │
-├─────────────────────────────────────────────────────────────────┤
-│ DEV     │ 10.62.0.4      │ k8s-aks-dev-us-c01-pr-f44fv32n...   │
-│ QA      │ 10.62.128.4    │ k8s-aks-qa-us-c01-pr-fhyr8ude...    │
-│ INT-PR  │ 10.63.0.4      │ k8s-aks-int-us-c01-pr-g08iorb4...   │
-│ INT-FA  │ 10.63.128.4    │ k8s-aks-int-us-c01-fa-9433b2jo...   │
-│ PROD-PR │ 10.64.0.4      │ k8s-aks-prod-us-c01-pr-5eg1lrw3...  │
-│ PROD-FA │ 10.65.0.4      │ k8s-aks-prod-us-c01-fa-whcu65f9...  │
-│ SH-INT  │ 10.66.8.4      │ shared-aks-int-us-c01-pr-b42cevr2...│
-│ SH-PROD │ 10.66.16.4     │ shared-aks-prod-us-c01-pr-gibr10k4..│
-└─────────────────────────────────────────────────────────────────┘
-```
-
-### **Why Called "Management Endpoint"?**
-- **Purpose**: Manages/controls the entire cluster
-- **Gateway**: Single entry point to ALL Control Plane operations
-- **What flows through it**: kubectl commands, API calls, cluster administration
-
-### **What Each DNS Entry Actually Points To:**
-```
-DNS Entry: k8s-aks-dev-us-c01-pr-f44fv32n.84c916f8.privatelink...
-    ↓
-API Server (The ONLY component you directly access)
-    ↓ (Internal Azure communication - invisible to you)
-├── Scheduler (schedules pods to nodes)
-├── Controller Manager (manages cluster state)
-├── etcd (stores all cluster data)
-└── Other control plane components
-```
-
-### **When You Run kubectl Commands:**
-
-```bash
-kubectl get pods
-# This goes to → API Server (via the private endpoint)
-# API Server talks to → etcd (to get pod data)
-# API Server returns → pod information to you
-
-kubectl create deployment my-app --image=nginx
-# This goes to → API Server (via the private endpoint)
-# API Server stores → deployment spec in etcd
-# API Server notifies → Controller Manager
-# Controller Manager creates → ReplicaSet
-# Scheduler assigns → pods to nodes
-```
-
-### **Step-by-Step Flow Example:**
-```
-When you run: kubectl get pods
-
-Step 1: Your workstation → (via GlobalProtect VPN)
-Step 2: Private DNS resolves → 10.62.0.4 (DEV cluster)
-Step 3: Private endpoint → API Server
-Step 4: API Server queries → etcd (for pod data)
-Step 5: API Server returns → pod list to you
-```
-
-### 🔑 **Security & Access Control Deep Dive**
-
-#### **Why Private Clusters & VPN Access?**
-
-**Security Architecture from Our Study:**
-- **Control Plane**: Must be protected from public internet
-- **API Server**: Gateway to entire cluster - needs enterprise security
-- **Authentication**: Azure AD integration for corporate identity
-
-**Production Implementation:**
-```
-Security Layers:
-┌─────────────────────────────────────────────────────────────┐
-│ 1. Corporate Network (GlobalProtect VPN)                   │
-│    ├── Employee authentication                             │
-│    ├── Network access control                             │
-│    └── Audit logging                                      │
-│                           ↓                                │
-│ 2. Azure Private Network                                   │
-│    ├── Private endpoints (no public internet access)       │
-│    ├── Network security groups                            │
-│    └── Azure firewall rules                               │
-│                           ↓                                │
-│ 3. Kubernetes RBAC                                        │
-│    ├── Azure AD integration                               │
-│    ├── Role-based permissions                             │
-│    └── Namespace isolation                                │
-└─────────────────────────────────────────────────────────────┘
-```
-
----
 
 ## 🕸️ **Service Mesh Architecture & Implementation**
 
@@ -1293,48 +1190,5 @@ kubectl exec -it <azure-function-pod> -- \
 
 This mesh configuration provides **defense in depth** - even if someone gains access to your cluster, they can't freely call your ClientPatient API unless they're the authorized Azure Function!
 
-#### **Service Exposure Pattern - Exactly What You're Seeing:**
-
-Your observation is **100% correct**! This matches the pattern we studied:
-
-**Internal Communication (ClusterIP):**
-```yaml
-# dev-clientpatient-api-svc (what you see in Dynatrace)
-service:
-  enabled: true                    # Creates ClusterIP service
-  # Allows other pods to call: http://dev-clientpatient-api-svc:8080
-```
-
-**External Access (Kong Gateway - Enhanced LoadBalancer):**
-```yaml
-# dev-clientpatient-api-primary (what you see in Dynatrace) 
-ingress:
-  routes:
-    primary:
-      enabled: true
-      path: /pims/clientpatient-api/
-      # External access: https://gateway-dev.cvetgss.io/pims/clientpatient-api/
-```
-
-**Same Pods, Different Access Methods:**
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                    Same C# API Pods                             │
-│  ├── Container: covetrus/cirrus-clientpatient-microservice/api  │
-│  ├── Replicas: Multiple pods for high availability              │
-│  └── Health Check: /api/v1/ping                                │
-└─────────────────────────────────────────────────────────────────┘
-                              ↑
-          ┌───────────────────────────────────────┐
-          │                                       │
-    ┌─────────────────┐                 ┌─────────────────┐
-    │ ClusterIP       │                 │ Kong Ingress    │
-    │ Service         │                 │ (LoadBalancer   │
-    │                 │                 │ + Auth)         │
-    │ Internal:       │                 │ External:       │
-    │ Other pods →    │                 │ Internet →      │
-    │ api-svc:8080    │                 │ /pims/client... │
-    └─────────────────┘                 └─────────────────┘
-```
 
 
