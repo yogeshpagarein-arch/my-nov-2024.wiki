@@ -396,9 +396,10 @@ Kong Gateway provides two access methods to the **same backend services**:
 
 ### Complete Traffic Flow with Your Services
 
+**External Gateway Flow:**
 ```
-External Request:
-https://gateway-dev.cvetgss.io/pims/clientpatient-api/api/v1/ping
+Internet → Cloudflare → Azure Load Balancer → Kong Gateway → ClientPatient API ClusterIP
+URL: https://gateway-dev.cvetgss.io/pims/clientpatient-api/api/v1/ping
 
 1. Kong Gateway LoadBalancer receives request
 2. Kong Gateway looks up route configuration in dev-clientpatient-api-primary (10.234.241.251)
@@ -408,11 +409,47 @@ https://gateway-dev.cvetgss.io/pims/clientpatient-api/api/v1/ping
 6. API pod processes request and returns response
 ```
 
+**Internal Gateway Flow:**
+```
+VPN/Corporate Network → Private IP → Kong Gateway → ClientPatient API ClusterIP
+URL: https://k8s-gateway-oss-internal-dev-us-c01.cvetgss.io/pims/clientpatient-api/api/v1/ping
+
+1. VPN connection provides access to private network
+2. Host file resolves internal gateway URL to 10.62.0.8
+3. Internal Kong Gateway receives request
+4. Same routing logic: Forward to dev-clientpatient-api-svc (10.234.241.80:8080)
+5. ClusterIP service load-balances to healthy API pods
+6. API pod processes request and returns response
+```
+
+**🔍 Key Architecture Insight:**
+```
+Both Route to Same ClusterIP
+Kong Gateway → ClientPatient API ClusterIP
+
+External Gateway:  gateway-dev.cvetgss.io              → dev-clientpatient-api-svc:8080
+Internal Gateway:  k8s-gateway-oss-internal-dev-us-c01 → dev-clientpatient-api-svc:8080
+                                    ↓
+                   Same Backend Services (ClientPatient API Pods)
+```
+
 ---
 
 ## Gateway Testing & Validation
 
-### **URL Structure Comparison & Test Results**
+### **Comprehensive Test Results Matrix**
+
+| Test # | Type | Pre-Requisite | URL | Input Passed | Reason | STATUS |
+|--------|------|---------------|-----|--------------|---------|---------|
+| **1.1** | App Service | host file entries + VPN<br/>10.204.15.68 pims-clientpatient-api-dev.cvetgss.io | https://pims-clientpatient-api-dev.cvetgss.io/api/v1/ping | Nothing Passed | | **Running** |
+| **1.2** | Internal Gateway (Private Network Access) | host file entries + VPN<br/>10.62.0.8 k8s-gateway-oss-internal-dev-us-c01.cvetgss.io<br/>These are private IPs that bypass DNS and route directly to internal cluster IPs.<br/>VPN | https://k8s-gateway-oss-internal-dev-us-c01.cvetgss.io/pims/clientpatient-api/api/v1/ping | Nothing Passed | | **Running** |
+| **1.3** | External Gateway | VPN | https://gateway-dev.cvetgss.io/pims/clientpatient-api/api/v1/ping | Nothing Passed | | **404 not found** |
+| **2.1** | App Service | host file entries + VPN<br/>10.204.15.68 pims-clientpatient-api-dev.cvetgss.io | https://pims-clientpatient-api-dev.cvetgss.io/api/v1/clients/20FEF556-38FD-F011-832D-000D3AE2F64F | AuthZ token | because it isn't going through Kong gateway which does the AuthZ token exchange for you. | **200 OK** |
+| **2.1.1** | App Service | host file entries + VPN<br/>10.204.15.68 pims-clientpatient-api-dev.cvetgss.io | https://gateway-dev.cvetgss.io/pims/clientpatient-api/api/v1/clients/20FEF556-38FD-F011-832D-000D3AE2F64F | auth0 token + contextuserkey + activepracticekey | Goin through Kong Gateway which does AuthZ for you | **200 OK** |
+| **2.2** | Internal Gateway (Private Network Access) | host file entries + VPN<br/>10.62.0.8 k8s-gateway-oss-internal-dev-us-c01.cvetgss.io<br/>These are private IPs that bypass DNS and route directly to internal cluster IPs. | https://k8s-gateway-oss-internal-dev-us-c01.cvetgss.io/pims/clientpatient-api/api/v1/clients/15F57F66-455E-F011-8F7C-000D3AE513BB | AuthZ token | because it isn't going through Kong gateway which does the AuthZ token exchange for you. | **200 OK** |
+| **2.3** | External Gateway | Need VPN | https://gateway-dev.cvetgss.io/pims/clientpatient-api/api/v1/clients/20FEF556-38FD-F011-832D-000D3AE2F64F | auth0+contextuser+activepractice key | | **404 not found** |
+
+### **URL Structure Comparison & Test Results Summary**
 
 | Phase | URL Pattern | Example | Status | Authentication Required |
 |-------|-------------|---------|--------|------------------------|
