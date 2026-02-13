@@ -331,44 +331,6 @@ STEP-BY-STEP FLOW:
 SIMPLIFIED:
 Function → Mesh Auth → Service → API Pod
 ```
-```
-
-#### **🌐 Gateway vs Mesh - How They Work Together**
-
-```
-External Traffic Flow (Gateway - NOT affected by mesh):
-Internet → Kong Gateway → ClientPatient API Pods
-- Kong Gateway operates at ingress level (before mesh)
-- External URLs remain unchanged: https://gateway-dev.cvetgss.io/pims/clientpatient-api/ping
-- Mesh does not block or affect gateway routing
-
-Internal Traffic Flow (Mesh-controlled):
-Azure Function Pod → (Mesh Permission Check) → ClientPatient API Pod
-- Mesh controls pod-to-pod communication within cluster
-- Default: BLOCKED unless explicitly allowed
-- Requires MeshTrafficPermission resources
-```
-
----
-
-### Mesh vs Gateway - How They Work Together
-
-**External Traffic Flow (Gateway - NOT affected by mesh):**
-```
-Internet → Kong Gateway → dev-clientpatient-api-primary → dev-clientpatient-api-svc → API Pods
-- Kong Gateway operates at ingress level (before mesh)
-- External URLs remain unchanged: https://gateway-dev.cvetgss.io/pims/clientpatient-api/ping
-- Mesh does not block or affect gateway routing
-```
-
-**Internal Traffic Flow (Mesh-controlled):**
-```
-Azure Function Pod → [Mesh Permission Check] → dev-clientpatient-api-svc → API Pods
-- Mesh controls pod-to-pod communication within cluster
-- Default: BLOCKED unless explicitly allowed
-- Requires MeshTrafficPermission resources
-```
-
 ## Kong Gateway Architecture
 
 ### External vs Internal Gateway Access
@@ -1102,6 +1064,24 @@ curl https://gateway-dev.cvetgss.io/pims/clientpatient-api/api/v1/ping
 # Test internal access (through mesh)
 kubectl exec -it <azure-function-pod> -- \
   curl http://clientpatient-api-svc.namespace.svc.cluster.local/api/v1/ping
+```
+
+### Mesh vs Gateway - How They Work Together
+
+**External Traffic Flow (Gateway - NOT affected by mesh):**
+```
+Internet → Kong Gateway → dev-clientpatient-api-primary → dev-clientpatient-api-svc → API Pods
+- Kong Gateway operates at ingress level (before mesh)
+- External URLs remain unchanged: https://gateway-dev.cvetgss.io/pims/clientpatient-api/ping
+- Mesh does not block or affect gateway routing
+```
+
+**Internal Traffic Flow (Mesh-controlled):**
+```
+Azure Function Pod → [Mesh Permission Check] → dev-clientpatient-api-svc → API Pods
+- Mesh controls pod-to-pod communication within cluster
+- Default: BLOCKED unless explicitly allowed
+- Requires MeshTrafficPermission resources
 ```
 
 This mesh configuration provides **defense in depth** - even if someone gains access to your cluster, they can't freely call your ClientPatient API unless they're the authorized Azure Function!
