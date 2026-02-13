@@ -4,7 +4,6 @@
 ## Table of Contents
 
 ### **SECTION 3: Networking & Access**
-- [Cluster Access & Security](#cluster-access--security)
 - [Service Types & Internal Communication](#service-types--internal-communication)
 
 ### **SECTION 4: Service Mesh (Internal Security)**
@@ -15,49 +14,9 @@
 - [Kong Gateway Architecture](#kong-gateway-architecture)
 - [Gateway Testing & Validation](#gateway-testing--validation)
 
-### **SECTION 6: Deployment & Management**
-- [From Study YAML to Production Harness](#from-study-yaml-to-production-harness)
-- [Complete Request Flow Examples](#complete-request-flow-examples)
 
 
 
-## Cluster Access & Security
-
-### Private Endpoint Architecture
-
-Each cluster has ONE management endpoint (API Server gateway):
-
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                     Management Endpoints                        │
-├─────────────────────────────────────────────────────────────────┤
-│ DEV     │ 10.62.0.4      │ k8s-aks-dev-us-c01-pr-f44fv32n...   │
-│ QA      │ 10.62.128.4    │ k8s-aks-qa-us-c01-pr-fhyr8ude...    │
-│ INT-PR  │ 10.63.0.4      │ k8s-aks-int-us-c01-pr-g08iorb4...   │
-│ INT-FA  │ 10.63.128.4    │ k8s-aks-int-us-c01-fa-9433b2jo...   │
-│ PROD-PR │ 10.64.0.4      │ k8s-aks-prod-us-c01-pr-5eg1lrw3...  │
-│ PROD-FA │ 10.65.0.4      │ k8s-aks-prod-us-c01-fa-whcu65f9...  │
-│ SH-INT  │ 10.66.8.4      │ shared-aks-int-us-c01-pr-b42cevr2...│
-│ SH-PROD │ 10.66.16.4     │ shared-aks-prod-us-c01-pr-gibr10k4..│
-└─────────────────────────────────────────────────────────────────┘
-```
-
-**Why Called "Management Endpoint"?**
-- **Purpose**: Manages/controls the entire cluster
-- **Gateway**: Single entry point to ALL Control Plane operations  
-- **What flows through it**: kubectl commands, API calls, cluster administration
-
-### VPN + Private Endpoint Flow
-
-```
-When you run: kubectl get pods
-
-Step 1: Your workstation → (via GlobalProtect VPN)
-Step 2: Private DNS resolves → 10.62.0.4 (DEV cluster)
-Step 3: Private endpoint → API Server
-Step 4: API Server queries → etcd (for pod data)
-Step 5: API Server returns → pod list to you
-```
 
 ---
 
