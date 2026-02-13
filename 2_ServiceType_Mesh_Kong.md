@@ -104,7 +104,18 @@ https://gateway-dev.cvetgss.io/pims/clientpatient-api/api/v1/ping
 4. ClusterIP service load-balances to healthy API pods
 5. API pod processes request and returns response
 
-Internal Request Flow:
+Internal Gateway Request Flow:
+https://k8s-gateway-oss-internal-dev-us-c01.cvetgss.io/pims/clientpatient-api/api/v1/ping
+
+1. VPN connection provides access to private network
+2. Host file resolves internal gateway URL to 10.62.0.8
+3. Internal Kong Gateway receives request
+4. Kong Gateway looks up route in dev-clientpatient-api-primary (10.234.241.251)
+5. Route config points to dev-clientpatient-api-svc (10.234.241.80)
+6. ClusterIP service load-balances to healthy API pods
+7. API pod processes request and returns response
+
+Pod-to-Pod Internal Request Flow:
 Another Pod → dev-clientpatient-api-svc (10.234.241.80) → API pods
 ```
 
@@ -417,30 +428,11 @@ URL: https://k8s-gateway-oss-internal-dev-us-c01.cvetgss.io/pims/clientpatient-a
 1. VPN connection provides access to private network
 2. Host file resolves internal gateway URL to 10.62.0.8
 3. Internal Kong Gateway receives request
-4. Same routing logic: Forward to dev-clientpatient-api-svc (10.234.241.80:8080)
-5. ClusterIP service load-balances to healthy API pods
-6. API pod processes request and returns response
+4. Kong Gateway looks up route in dev-clientpatient-api-primary (10.234.241.251)
+5. Route config points to dev-clientpatient-api-svc (10.234.241.80)
+6. ClusterIP service load-balances to healthy API pods
+7. API pod processes request and returns response
 ```
-**🔍 Key Architecture Insight:**
-```
-Both Route to Same ClusterIP
-Kong Gateway → ClientPatient API ClusterIP
-
-External Gateway:  gateway-dev.cvetgss.io              → dev-clientpatient-api-svc:8080
-Internal Gateway:  k8s-gateway-oss-internal-dev-us-c01 → dev-clientpatient-api-svc:8080
-                                    ↓
-                   Same Backend Services (ClientPatient API Pods)
-```
-
-### Key Architecture Points
-
-1. **Single Kong Gateway Pod** handles both external and internal traffic
-2. **Same routing rules** apply to both entry points  
-3. **Same backend ClusterIP services** for both access methods
-4. **Different entry points** for security and performance reasons:
-   - **External:** Restricted access through security layers
-   - **Internal:** Direct access for development and troubleshooting
-
 
 **🔍 Key Architecture Insight:**
 ```
