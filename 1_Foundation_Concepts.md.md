@@ -223,18 +223,4 @@ Step 5: API Server returns → pod list to you
 
 ---
 
-## Service Types & Internal Communication
-
-### Production Service Architecture Pattern
-
-**From Our Study vs Production Reality:**
-
-```
-What We Studied (Single ClusterIP):
-└── ClusterIP Service → Pod
-
-Production Pattern (Dual ClusterIP):
-├── dev-clientpatient-api-svc (ClusterIP: 10.234.241.80) → Standard K8s Service → Pods
-└── dev-clientpatient-api-primary (ClusterIP: 10.234.241.251) → Kong Route Config
-```
 
