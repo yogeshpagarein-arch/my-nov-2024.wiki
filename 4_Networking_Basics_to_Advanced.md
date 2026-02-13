@@ -97,47 +97,16 @@ Priority Order (Highest to Lowest):
 ```
 
 **Common Host File Use Cases:**
-
-**1. Development/Testing:**
-```
-# Test local development
-127.0.0.1    myapp.local
-192.168.1.100    staging.mycompany.com
-```
-
-**2. Corporate Internal Services:**
-```
-# Access private company services
-10.0.1.50    intranet.mycompany.com
-10.0.1.75    internal-api.mycompany.com
-```
-
-**3. Blocking Websites:**
-```
-# Block unwanted sites (redirect to nowhere)
-127.0.0.1    facebook.com
-127.0.0.1    instagram.com
-```
-
-**4. Bypass DNS Issues:**
-```
-# Direct IP when DNS is broken
-8.8.8.8    google-dns.temp
-```
+- Development/Testing: Point domains to local servers
+- Corporate Internal Services: Access private company services
+- Blocking Websites: Redirect unwanted sites to localhost
+- Bypass DNS Issues: Direct IP when DNS is broken
 
 **Important Host File Rules:**
-
-**✅ Good Practices:**
-- Always backup original host file before changes
-- Add comments with `#` to explain entries
+- Must save file as Administrator/root
 - Use proper IP format (IPv4: 192.168.1.1)
 - Test changes with `ping` command
-
-**❌ Common Mistakes:**
-- Forgetting to save file as Administrator/root
-- Using wrong IP format
-- Leaving old entries (causes confusion)
-- Not restarting applications after changes
+- Add comments with `#` to explain entries
 
 **How to Edit Host File (Windows):**
 ```powershell
@@ -216,6 +185,35 @@ Web App → Kong Gateway → API → Database
 External System ↗
 ```
 
+### Kong Gateway Service Architecture Pattern
+
+**What We Studied vs Production Reality:**
+
+**What We Studied (Simple Architecture):**
+```
+Kong Gateway Pod → One ClusterIP service for internal communication
+└── ClusterIP Service → API Pods
+```
+
+**Production Pattern (Dual ClusterIP):**
+```
+Kong Gateway Pod
+├── dev-clientpatient-api-svc (ClusterIP: 10.234.241.80) ← Standard Kubernetes service
+└── dev-clientpatient-api-primary (ClusterIP: 10.234.241.251) ← Kong Gateway route configuration
+```
+
+**Why This Architecture is More Complex:**
+
+**1. Separation of Concerns:**
+- **Route Configuration Service**: Contains Kong Gateway routing rules, paths, authentication
+- **Actual Traffic Service**: Handles load balancing and service discovery to pods
+
+**2. Real-World Production Needs:**
+- **Security**: Different authentication rules for different routes
+- **Flexibility**: Multiple routing configurations can point to same backend
+- **Monitoring**: Separate metrics for routing vs actual service performance
+- **Updates**: Can update routing rules without affecting service endpoints
+
 ### General Purpose of Kong Gateway
 
 **1. Single Entry Point:**
@@ -259,10 +257,45 @@ URL: https://k8s-gateway-oss-internal-dev-us-c01.cvetgss.io
 ```
 
 **Configuration Steps Completed:**
-1. **Kong Gateway Pod** deployed in AKS cluster
+1. **Kong Gateway Pod** deployed in AKS cluster (namespace: `dev-kong-ent`)
 2. **Internal Service** created with private IP (10.62.0.8)
 3. **Host file entry** required for DNS resolution
 4. **Route configurations** created in Kong
+
+### Kong Gateway Deployments in AKS Cluster
+
+**Production Kong Gateway Configuration:**
+
+| Cluster | Gateway Type | Product Type | Namespace | IngressClass |
+|---------|-------------|-------------|-----------|-------------|
+| k8s-aks-dev-us-c01-pr | External | Enterprise | dev-kong-ent | kong-ent-azure |
+| k8s-aks-dev-us-c01-pr | Internal | OSS | kong-gateway-oss-internal | kong-gateway-oss-internal |
+
+**What This Means:**
+
+**External Gateway (Enterprise):**
+- **Namespace**: `dev-kong-ent`
+- **Product**: Kong Enterprise (advanced features, plugins, authentication)
+- **Access**: Public internet via `gateway-dev.cvetgss.io`
+- **IngressClass**: `kong-ent-azure` (Azure-optimized configuration)
+- **Status**: ❌ NOT configured (missing Cloudflare/Load Balancer setup)
+
+**Internal Gateway (OSS):**
+- **Namespace**: `kong-gateway-oss-internal`
+- **Product**: Kong OSS (Open Source, basic features)
+- **Access**: Private network via `k8s-gateway-oss-internal-dev-us-c01.cvetgss.io`
+- **IngressClass**: `kong-gateway-oss-internal` (Internal-only configuration)
+- **Status**: ✅ Working (requires VPN + host file)
+
+**Why Two Different Kong Gateways?**
+
+**Enterprise vs OSS:**
+- **Enterprise**: Production-ready with advanced security, monitoring, plugins
+- **OSS**: Basic gateway functionality for development and internal testing
+
+**External vs Internal:**
+- **External**: Internet-facing with full security stack
+- **Internal**: Development/debugging access with simplified configuration
 
 **Host File Entry Required:**
 ```
