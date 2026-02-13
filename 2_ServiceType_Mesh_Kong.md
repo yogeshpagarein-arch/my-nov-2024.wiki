@@ -449,82 +449,12 @@ Internal Gateway:  k8s-gateway-oss-internal-dev-us-c01 → dev-clientpatient-api
 | **2.2** | Internal Gateway (Private Network Access) | host file entries + VPN<br/>10.62.0.8 k8s-gateway-oss-internal-dev-us-c01.cvetgss.io<br/>These are private IPs that bypass DNS and route directly to internal cluster IPs. | https://k8s-gateway-oss-internal-dev-us-c01.cvetgss.io/pims/clientpatient-api/api/v1/clients/15F57F66-455E-F011-8F7C-000D3AE513BB | AuthZ token | because it isn't going through Kong gateway which does the AuthZ token exchange for you. | **200 OK** |
 | **2.3** | External Gateway | Need VPN | https://gateway-dev.cvetgss.io/pims/clientpatient-api/api/v1/clients/20FEF556-38FD-F011-832D-000D3AE2F64F | auth0+contextuser+activepractice key | | **404 not found** |
 
-### **URL Structure Comparison & Test Results Summary**
-
-| Phase | URL Pattern | Example | Status | Authentication Required |
-|-------|-------------|---------|--------|------------------------|
-| **Current (Linux App Services)** | `https://pims-{service}-{env}.cvetgss.io` | `https://pims-clientpatient-api-dev.cvetgss.io/api/v1/ping` | ✅ Running | AuthZ token (direct API) |
-| **AKS External Gateway** | `https://gateway-{env}.cvetgss.io/pims/{service}` | `https://gateway-dev.cvetgss.io/pims/clientpatient-api/api/v1/ping` | ❌ 404 Not Found | Auth0 + context_user_key |
-| **AKS Internal Gateway** | `https://k8s-gateway-oss-internal-{env}-us-c01.cvetgss.io/pims/{service}` | `https://k8s-gateway-oss-internal-dev-us-c01.cvetgss.io/pims/clientpatient-api/api/v1/ping` | ✅ Running | AuthZ token (bypasses Kong auth) |
-
-### **Authentication Pattern Analysis**
-
-| Access Method | URL | Auth Method | Reason |
-|---------------|-----|-------------|---------|
-| **App Service Direct** | `pims-clientpatient-api-dev.cvetgss.io` | AuthZ token | Direct API access (no gateway) |
-| **External Gateway** | `gateway-dev.cvetgss.io` | Auth0 + context_user_key + active_practice_key | Kong Gateway handles token exchange |
-| **Internal Gateway** | `k8s-gateway-oss-internal-dev-us-c01.cvetgss.io` | AuthZ token | Bypasses Kong auth layer |
-
-### **DNS Configuration**
-
-#### **External Gateway (Public DNS)**
-```bash
-# External gateway resolves via public DNS
-nslookup gateway-dev.cvetgss.io
-Server:  8.8.8.8
-Address: 8.8.8.8#53
-
-Name:    gateway-dev.cvetgss.io  
-Address: 52.x.x.x  # Azure Load Balancer public IP
-```
-
-#### **Internal Gateway (Host File Required)**
-```bash
-# Internal gateway requires manual host file entry
-# Windows: C:\Windows\System32\drivers\etc\hosts
-# Linux/Mac: /etc/hosts
-
-# Add to hosts file:
-10.62.0.8    k8s-gateway-oss-internal-dev-us-c01.cvetgss.io
-```
-
-```
-# Add to C:\Windows\System32\drivers\etc\hosts
-10.62.0.8    k8s-gateway-oss-internal-dev-us-c01.cvetgss.io
-10.62.128.8  k8s-gateway-oss-internal-qa-us-c01.cvetgss.io  
-10.64.0.10   k8s-gateway-oss-internal-prod-us-c01-pr.cvetgss.io
-10.65.0.10   k8s-gateway-oss-internal-prod-us-c01-fa.cvetgss.io
-```
-
-### **Authentication Flow**
-
-#### **Kong Gateway Authentication Process**
-1. **Client provides:** `context_user_key` + `auth0_token` 
-2. **Kong Gateway:** Uses these to obtain an `authz_token`
-3. **Kong Gateway:** Forwards request with the `authz_token` to backend API
-4. **Backend API:** Validates the `authz_token`
-
-```bash
-# Example Authentication Headers
-curl -H "context_user_key: 4b851470-c8ab-401e-afb4-d1e6914ebc5c" \
-     -H "Authorization: Bearer {original_auth0_token}" \
-     "https://gateway-dev.cvetgss.io/pims/clientpatient-api/api/v1/clients/{clientKey}"
-```
-
 #### **Why Two Gateways?**
 
 1. **Security:** External access restricted through Cloudflare/WAF
 2. **Performance:** Internal access bypasses internet routing  
 3. **Troubleshooting:** Internal access works even if external security layers fail
 4. **Development:** Developers on VPN can test directly without going through Cloudflare
-
-### Current Test Results Summary
-
-| Access Method | URL | Status | Authentication |
-|---------------|-----|--------|----------------|
-| **App Service Direct** | `pims-clientpatient-api-dev.cvetgss.io` | ✅ Running | AuthZ token |
-| **Internal Gateway** | `k8s-gateway-oss-internal-dev-us-c01.cvetgss.io` | ✅ Running | AuthZ token |
-| **External Gateway** | `gateway-dev.cvetgss.io` | ❌ 404 Not Found | Auth0 + context_user_key |
 
 ### Testing Commands for Validation
 
