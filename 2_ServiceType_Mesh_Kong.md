@@ -261,6 +261,174 @@ Azure Function Call Flow:
    load balancer/router between the mesh authorization and the API pods
 ```
 
+## 🕸️ **Service Mesh Architecture & Implementation**
+
+### **Service Mesh Fundamentals**
+
+#### **🤔 What is a Service Mesh?**
+
+A **Service Mesh** is like a **security and communication layer** that sits between all your services in Kubernetes. Think of it as a "smart network" that controls how services talk to each other.
+
+**Traditional Kubernetes (No Mesh):**
+```
+Service A → Direct Network Call → Service B
+```
+
+**With Service Mesh:**
+```
+Service A → [Mesh Proxy] → [Permission Check] → [Mesh Proxy] → Service B
+                ↑                                        ↑
+         Sidecar Container                        Sidecar Container
+         (One per Pod)                           (One per Pod)
+```
+
+#### **🏗️ How Mesh Works in Practice**
+
+**Each Pod Gets Exactly ONE "Sidecar" Container:**
+```
+Your Pod:
+┌─────────────────────────────────────────┐
+│ Main Container (Your App)               │
+│ ├── clientpatient-api                  │
+│ └── Port 8080                          │
+├─────────────────────────────────────────┤
+│ Sidecar Container (Mesh Proxy)          │
+│ ├── Envoy/Kuma proxy                   │
+│ ├── Intercepts ALL network traffic     │
+│ └── Enforces security policies         │
+└─────────────────────────────────────────┘
+```
+
+**Traffic Flow with Sidecar:**
+```
+1. Your app wants to call another service
+2. Sidecar intercepts the call
+3. Sidecar checks: "Is this allowed?"
+4. If allowed: forwards to destination
+5. If blocked: returns error
+```
+
+#### **🎯 Key Benefits of Service Mesh**
+
+**Security Benefits:**
+- **Zero Trust**: Block all communication by default
+- **Identity-based Security**: Services authenticate to each other
+- **Encryption**: Automatic TLS between services
+- **Audit Trail**: Log all service-to-service calls
+
+**Operational Benefits:**
+- **Traffic Management**: Load balancing, retries, timeouts
+- **Observability**: Detailed metrics and tracing
+- **Policy Enforcement**: Centralized security rules
+- **Gradual Rollouts**: Canary deployments and traffic splitting
+
+#### **🔒 Pulse Service Mesh Security Model**
+
+**Default Security Stance (Zero Trust):**
+- ❌ **Block All Internal Traffic**: Services on mesh cannot communicate by default
+- ✅ **Allow External Traffic**: Services can still call external APIs (Google, databases outside mesh)
+- ✅ **Allow Ingress Traffic**: External requests through Kong Gateway work normally
+
+**What This Means for Your Apps:**
+```
+Blocked by Default:
+clientpatient-api → other-microservice  ❌ DENIED
+
+Still Allowed:
+Internet → Kong Gateway → clientpatient-api  ✅ ALLOWED
+clientpatient-api → External Database       ✅ ALLOWED  
+clientpatient-api → Google APIs            ✅ ALLOWED
+```
+
+### **Real Production Example: ClientPatient API Mesh Configuration**
+
+#### **🔧 Actual Configuration from values.yaml**
+
+Looking at the real ClientPatient API mesh configuration:
+```yaml
+mesh:
+  enabled: true
+  traffic_permission:
+    allowed_services:
+      - clientpatient-client-stateconsumer
+```
+
+**What This Configuration Does:**
+1. **Enables mesh** for ClientPatient API pods
+2. **Blocks all internal calls** to ClientPatient API by default
+3. **Allows only** the Azure Function `clientpatient-client-stateconsumer` to call ClientPatient API
+4. **Does NOT affect** external gateway URLs
+
+**In Practice:**
+```
+✅ ALLOWED (External Gateway):
+Internet → https://gateway-dev.cvetgss.io/pims/clientpatient-api/ping → ClientPatient API
+
+✅ ALLOWED (Specific Service):  
+dev-clientpatient-client-stateconsumer → ClientPatient API
+
+❌ BLOCKED (Any Other Service):
+dev-some-other-api → ClientPatient API
+```
+
+#### **🚀 How Azure Function Integration Works**
+
+**Your Azure Function (`clientpatient-client-stateconsumer`):**
+- **Purpose**: Consumes client/patient events and calls ClientPatient API
+- **Deployment**: Runs as a pod in the same Kubernetes cluster
+- **Mesh Integration**: Has mesh sidecar that authenticates with ClientPatient API
+- **Permission**: Explicitly allowed by the `allowed_services` configuration
+
+**Traffic Flow Example:**
+```
+Azure Function Call Flow:
+1. Event triggers Azure Function pod
+2. Function needs to call ClientPatient API
+3. Function's mesh sidecar intercepts the call
+4. Sidecar presents identity: "dev-clientpatient-client-stateconsumer"
+5. Mesh permission check: Match found in allowed_services → ALLOW
+6. Authorized request sent to ClientPatient ClusterIP Service
+7. ClusterIP Service forwards request to ClientPatient API pod
+8. ClientPatient API pod's mesh sidecar receives the pre-authorized request
+9. Call proceeds to ClientPatient API application
+
+🔍 CLARIFICATION: ClientPatient API pod receives requests through ClusterIP Service
+   The service acts as a load balancer/router between the mesh authorization and the API pod
+
+📊 COMPLETE REQUEST FLOW DIAGRAM:
+```
+Azure Function Pod → Function Mesh Sidecar → ClusterIP Service → ClientPatient API Pod
+                           (Auth Check)       (Load Balance)      (via Mesh Sidecar)
+
+STEP-BY-STEP FLOW:
+1. Azure Function Pod initiates call to dev-clientpatient-api-svc.namespace.svc.cluster.local
+2. Function's mesh sidecar validates identity against MeshTrafficPermission (BEFORE forwarding)
+3. ClusterIP service load-balances to available ClientPatient API pods (Standard K8s routing)
+4. API pod receives pre-authorized traffic through its mesh sidecar
+
+SIMPLIFIED:
+Function → Mesh Auth → Service → API Pod
+```
+```
+
+#### **🌐 Gateway vs Mesh - How They Work Together**
+
+```
+External Traffic Flow (Gateway - NOT affected by mesh):
+Internet → Kong Gateway → ClientPatient API Pods
+- Kong Gateway operates at ingress level (before mesh)
+- External URLs remain unchanged: https://gateway-dev.cvetgss.io/pims/clientpatient-api/ping
+- Mesh does not block or affect gateway routing
+
+Internal Traffic Flow (Mesh-controlled):
+Azure Function Pod → (Mesh Permission Check) → ClientPatient API Pod
+- Mesh controls pod-to-pod communication within cluster
+- Default: BLOCKED unless explicitly allowed
+- Requires MeshTrafficPermission resources
+```
+
+---
+
 ### Mesh vs Gateway - How They Work Together
 
 **External Traffic Flow (Gateway - NOT affected by mesh):**
@@ -612,180 +780,6 @@ Unauthorized Service → ClientPatient API:
 - **Deployment**: Automated through Harness instead of manual kubectl
 
 ---
-
-
-
-
-
-
-## 🕸️ **Service Mesh Architecture & Implementation**
-
-### **Service Mesh Fundamentals**
-
-#### **🤔 What is a Service Mesh?**
-
-A **Service Mesh** is like a **security and communication layer** that sits between all your services in Kubernetes. Think of it as a "smart network" that controls how services talk to each other.
-
-**Traditional Kubernetes (No Mesh):**
-```
-Service A → Direct Network Call → Service B
-```
-
-**With Service Mesh:**
-```
-Service A → [Mesh Proxy] → [Permission Check] → [Mesh Proxy] → Service B
-                ↑                                        ↑
-         Sidecar Container                        Sidecar Container
-         (One per Pod)                           (One per Pod)
-```
-
-#### **🏗️ How Mesh Works in Practice**
-
-**Each Pod Gets Exactly ONE "Sidecar" Container:**
-```
-Your Pod:
-┌─────────────────────────────────────────┐
-│ Main Container (Your App)               │
-│ ├── clientpatient-api                  │
-│ └── Port 8080                          │
-├─────────────────────────────────────────┤
-│ Sidecar Container (Mesh Proxy)          │
-│ ├── Envoy/Kuma proxy                   │
-│ ├── Intercepts ALL network traffic     │
-│ └── Enforces security policies         │
-└─────────────────────────────────────────┘
-```
-
-**Traffic Flow with Sidecar:**
-```
-1. Your app wants to call another service
-2. Sidecar intercepts the call
-3. Sidecar checks: "Is this allowed?"
-4. If allowed: forwards to destination
-5. If blocked: returns error
-```
-
-#### **🎯 Key Benefits of Service Mesh**
-
-**Security Benefits:**
-- **Zero Trust**: Block all communication by default
-- **Identity-based Security**: Services authenticate to each other
-- **Encryption**: Automatic TLS between services
-- **Audit Trail**: Log all service-to-service calls
-
-**Operational Benefits:**
-- **Traffic Management**: Load balancing, retries, timeouts
-- **Observability**: Detailed metrics and tracing
-- **Policy Enforcement**: Centralized security rules
-- **Gradual Rollouts**: Canary deployments and traffic splitting
-
-#### **🔒 Pulse Service Mesh Security Model**
-
-**Default Security Stance (Zero Trust):**
-- ❌ **Block All Internal Traffic**: Services on mesh cannot communicate by default
-- ✅ **Allow External Traffic**: Services can still call external APIs (Google, databases outside mesh)
-- ✅ **Allow Ingress Traffic**: External requests through Kong Gateway work normally
-
-**What This Means for Your Apps:**
-```
-Blocked by Default:
-clientpatient-api → other-microservice  ❌ DENIED
-
-Still Allowed:
-Internet → Kong Gateway → clientpatient-api  ✅ ALLOWED
-clientpatient-api → External Database       ✅ ALLOWED  
-clientpatient-api → Google APIs            ✅ ALLOWED
-```
-
-### **Real Production Example: ClientPatient API Mesh Configuration**
-
-#### **🔧 Actual Configuration from values.yaml**
-
-Looking at the real ClientPatient API mesh configuration:
-```yaml
-mesh:
-  enabled: true
-  traffic_permission:
-    allowed_services:
-      - clientpatient-client-stateconsumer
-```
-
-**What This Configuration Does:**
-1. **Enables mesh** for ClientPatient API pods
-2. **Blocks all internal calls** to ClientPatient API by default
-3. **Allows only** the Azure Function `clientpatient-client-stateconsumer` to call ClientPatient API
-4. **Does NOT affect** external gateway URLs
-
-**In Practice:**
-```
-✅ ALLOWED (External Gateway):
-Internet → https://gateway-dev.cvetgss.io/pims/clientpatient-api/ping → ClientPatient API
-
-✅ ALLOWED (Specific Service):  
-dev-clientpatient-client-stateconsumer → ClientPatient API
-
-❌ BLOCKED (Any Other Service):
-dev-some-other-api → ClientPatient API
-```
-
-#### **🚀 How Azure Function Integration Works**
-
-**Your Azure Function (`clientpatient-client-stateconsumer`):**
-- **Purpose**: Consumes client/patient events and calls ClientPatient API
-- **Deployment**: Runs as a pod in the same Kubernetes cluster
-- **Mesh Integration**: Has mesh sidecar that authenticates with ClientPatient API
-- **Permission**: Explicitly allowed by the `allowed_services` configuration
-
-**Traffic Flow Example:**
-```
-Azure Function Call Flow:
-1. Event triggers Azure Function pod
-2. Function needs to call ClientPatient API
-3. Function's mesh sidecar intercepts the call
-4. Sidecar presents identity: "dev-clientpatient-client-stateconsumer"
-5. Mesh permission check: Match found in allowed_services → ALLOW
-6. Authorized request sent to ClientPatient ClusterIP Service
-7. ClusterIP Service forwards request to ClientPatient API pod
-8. ClientPatient API pod's mesh sidecar receives the pre-authorized request
-9. Call proceeds to ClientPatient API application
-
-🔍 CLARIFICATION: ClientPatient API pod receives requests through ClusterIP Service
-   The service acts as a load balancer/router between the mesh authorization and the API pod
-
-📊 COMPLETE REQUEST FLOW DIAGRAM:
-```
-Azure Function Pod → Function Mesh Sidecar → ClusterIP Service → ClientPatient API Pod
-                           (Auth Check)       (Load Balance)      (via Mesh Sidecar)
-
-STEP-BY-STEP FLOW:
-1. Azure Function Pod initiates call to dev-clientpatient-api-svc.namespace.svc.cluster.local
-2. Function's mesh sidecar validates identity against MeshTrafficPermission (BEFORE forwarding)
-3. ClusterIP service load-balances to available ClientPatient API pods (Standard K8s routing)
-4. API pod receives pre-authorized traffic through its mesh sidecar
-
-SIMPLIFIED:
-Function → Mesh Auth → Service → API Pod
-```
-```
-
-#### **🌐 Gateway vs Mesh - How They Work Together**
-
-```
-External Traffic Flow (Gateway - NOT affected by mesh):
-Internet → Kong Gateway → ClientPatient API Pods
-- Kong Gateway operates at ingress level (before mesh)
-- External URLs remain unchanged: https://gateway-dev.cvetgss.io/pims/clientpatient-api/ping
-- Mesh does not block or affect gateway routing
-
-Internal Traffic Flow (Mesh-controlled):
-Azure Function Pod → (Mesh Permission Check) → ClientPatient API Pod
-- Mesh controls pod-to-pod communication within cluster
-- Default: BLOCKED unless explicitly allowed
-- Requires MeshTrafficPermission resources
-```
-
----
-
 ## **SECTION 6: Deployment & Management**
 
 ---
