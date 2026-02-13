@@ -421,6 +421,26 @@ URL: https://k8s-gateway-oss-internal-dev-us-c01.cvetgss.io/pims/clientpatient-a
 5. ClusterIP service load-balances to healthy API pods
 6. API pod processes request and returns response
 ```
+**🔍 Key Architecture Insight:**
+```
+Both Route to Same ClusterIP
+Kong Gateway → ClientPatient API ClusterIP
+
+External Gateway:  gateway-dev.cvetgss.io              → dev-clientpatient-api-svc:8080
+Internal Gateway:  k8s-gateway-oss-internal-dev-us-c01 → dev-clientpatient-api-svc:8080
+                                    ↓
+                   Same Backend Services (ClientPatient API Pods)
+```
+
+### Key Architecture Points
+
+1. **Single Kong Gateway Pod** handles both external and internal traffic
+2. **Same routing rules** apply to both entry points  
+3. **Same backend ClusterIP services** for both access methods
+4. **Different entry points** for security and performance reasons:
+   - **External:** Restricted access through security layers
+   - **Internal:** Direct access for development and troubleshooting
+
 
 **🔍 Key Architecture Insight:**
 ```
