@@ -3,20 +3,23 @@
 
 ## Table of Contents
 
-### **SECTION 3: Networking & Access**
-- [Service Types & Internal Communication](#service-types--internal-communication)
+### **SECTION 1: Service Types & Internal Communication**
+- [Production Service Architecture Pattern](#production-service-architecture-pattern)
+- [Understanding the Dual Service Pattern](#understanding-the-dual-service-pattern)
+- [Complete Traffic Flow Architecture](#complete-traffic-flow-architecture)
 
-### **SECTION 4: Service Mesh (Internal Security)**
+### **SECTION 2: Service Mesh (Internal Security)**
 - [Service Mesh Architecture](#service-mesh-architecture)
 - [Real Production Mesh Example](#real-production-mesh-example)
+- [Complete Request Flow Examples](#complete-request-flow-examples)
 
-### **SECTION 5: External Access (Kong Gateway)**
+### **SECTION 3: External Access (Kong Gateway)**
 - [Kong Gateway Architecture](#kong-gateway-architecture)
 - [Gateway Testing & Validation](#gateway-testing--validation)
 
 ---
 
-## **SECTION 3: Networking & Access**
+## **SECTION 1: Service Types & Internal Communication**
 
 ## Service Types & Internal Communication
 
@@ -160,7 +163,7 @@ ingress:
 
 ---
 
-## **SECTION 4: Service Mesh (Internal Security)**
+## **SECTION 2: Service Mesh (Internal Security)**
 
 ## Service Mesh Architecture
 
@@ -310,7 +313,7 @@ Azure Function → Mesh Check → ClientPatient API
 
 ---
 
-## **SECTION 5: External Access (Kong Gateway)**
+## **SECTION 3: External Access (Kong Gateway)**
 
 ## Kong Gateway Architecture
 
