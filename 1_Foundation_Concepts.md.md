@@ -132,48 +132,6 @@ User Pool Characteristics:
 └─────────────────┴──────────────────────────────────────┘
 ```
 
----
-
-## Infrastructure as Code (Terraform)
-
-### Repository Structure & Management
-
-The complete cluster infrastructure is defined using **Terraform** in the `platform-infrastructure` repository:
-
-```
-C:\AI-Services\platform-infrastructure
-├── azure/
-│   └── k8s-cluster-infra/           # AKS cluster definitions
-│       ├── main.tf                  # Primary resource definitions
-│       ├── variables.tf             # Input variables
-│       ├── terraform.tf             # Terraform & provider config
-│       ├── outputs.tf               # Export values
-│       ├── data.tf                  # Data source lookups
-│       ├── locals.tf                # Computed local values
-│       │
-│       ├── tfvars/                  # Environment-specific values
-│       │   ├── dev-core.tfvars      # DEV environment
-│       │   ├── qa-core.tfvars       # QA environment
-│       │   ├── int-core.tfvars      # INT Primary
-│       │   ├── int-fa.tfvars        # INT Failover
-│       │   ├── prod-core.tfvars     # PROD Primary
-│       │   ├── prod-fa.tfvars       # PROD Failover
-│       │   ├── shared-int.tfvars    # Shared INT
-│       │   └── shared-prod.tfvars   # Shared PROD
-│       │
-│       └── backend/                 # Terraform state config
-│           ├── dev-core.tfbackend   # DEV state location
-│           ├── qa-core.tfbackend    # QA state location
-│           ├── int-core.tfbackend   # INT Primary state
-│           ├── int-fa.tfbackend     # INT Failover state
-│           ├── prod-core.tfbackend  # PROD Primary state
-│           ├── prod-fa.tfbackend    # PROD Failover state
-│           ├── shared-int.tfbackend # Shared INT state
-│           └── shared-prod.tfbackend# Shared PROD state
-└── .harness/                        # Harness CI/CD pipelines
-    └── Azure-K8S/                   # Deployment automation
-```
-
 ## Cluster Access & Security
 
 ### Private Endpoint Architecture
