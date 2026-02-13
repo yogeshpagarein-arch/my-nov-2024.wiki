@@ -1,13 +1,222 @@
-<html>
-<body>
-<!--StartFragment--><div class="markdown-heading" style="box-sizing: border-box; position: relative; color: rgb(31, 35, 40); font-family: -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Noto Sans&quot;, Helvetica, Arial, sans-serif, &quot;Apple Color Emoji&quot;, &quot;Segoe UI Emoji&quot;; font-size: 16px; font-style: normal; font-variant-ligatures: normal; font-variant-caps: normal; font-weight: 400; letter-spacing: normal; orphans: 2; text-align: start; text-indent: 0px; text-transform: none; widows: 2; word-spacing: 0px; -webkit-text-stroke-width: 0px; white-space: normal; background-color: rgb(255, 255, 255); text-decoration-thickness: initial; text-decoration-style: initial; text-decoration-color: initial;"><h3 class="heading-element" style="box-sizing: border-box; margin-top: 24px; margin-bottom: 16px; font-size: 1.25em; font-weight: 600; line-height: 1.25;">Evolution of Deployment Approaches</h3><a id="user-content-evolution-of-deployment-approaches" class="anchor" aria-label="Permalink: Evolution of Deployment Approaches" href="https://github.com/yogeshpagarein-arch/my-nov-2024/wiki/AKS#evolution-of-deployment-approaches" style="box-sizing: border-box; background-color: rgba(0, 0, 0, 0); color: rgb(9, 105, 218); text-decoration: underline; float: left; padding-right: 4px; margin: auto; line-height: 1; border-radius: 6px; opacity: 0; justify-content: center; align-items: center; width: 28px; height: 28px; display: flex; position: absolute; top: 12.5px; left: -28px; transform: translateY(-50%); text-underline-offset: 0.2rem;"><svg class="octicon octicon-link" viewBox="0 0 16 16" version="1.1" width="16" height="16" aria-hidden="true"><path d="m7.775 3.275 1.25-1.25a3.5 3.5 0 1 1 4.95 4.95l-2.5 2.5a3.5 3.5 0 0 1-4.95 0 .751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018 1.998 1.998 0 0 0 2.83 0l2.5-2.5a2.002 2.002 0 0 0-2.83-2.83l-1.25 1.25a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042Zm-4.69 9.64a1.998 1.998 0 0 0 2.83 0l1.25-1.25a.751.751 0 0 1 1.042.018.751.751 0 0 1 .018 1.042l-1.25 1.25a3.5 3.5 0 1 1-4.95-4.95l2.5-2.5a3.5 3.5 0 0 1 4.95 0 .751.751 0 0 1-.018 1.042.751.751 0 0 1-1.042.018 1.998 1.998 0 0 0-2.83 0l-2.5 2.5a1.998 1.998 0 0 0 0 2.83Z"></path></svg></a></div><p style="box-sizing: border-box; margin-top: 0px; margin-bottom: 16px; color: rgb(31, 35, 40); font-family: -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, &quot;Noto Sans&quot;, Helvetica, Arial, sans-serif, &quot;Apple Color Emoji&quot;, &quot;Segoe UI Emoji&quot;; font-size: 16px; font-style: normal; font-variant-ligatures: normal; font-variant-caps: normal; font-weight: 400; letter-spacing: normal; orphans: 2; text-align: start; text-indent: 0px; text-transform: none; widows: 2; word-spacing: 0px; -webkit-text-stroke-width: 0px; white-space: normal; background-color: rgb(255, 255, 255); text-decoration-thickness: initial; text-decoration-style: initial; text-decoration-color: initial;"><strong style="box-sizing: border-box; font-weight: 600;">What We Studied vs Production Implementation:</strong></p>
-Method | YAML Type | Management | Used In | Pulse Uses
--- | -- | -- | -- | --
-kubectl apply | Raw K8s YAML | Manual | Learning/Testing | ✅ Emergency Only
-Helm Charts | Templated YAML | Semi-automated | Mid-size teams | ❌ Replaced
-GitOps (ArgoCD) | Declarative | Automated | Large teams | ❌ Built into Harness
-Harness | Templated YAML | Enterprise CI/CD | Production | ✅ Primary
+---
 
-<!--EndFragment-->
-</body>
-</html>
+## What We Studied vs What You're Seeing
+
+### 📚 **Kubernetes Architecture Concepts**
+
+**From Our Study Guide:**
+- Control Plane vs Data Plane separation
+- Azure-managed Control Plane in AKS
+- Node pools for different workload types
+
+**In Production:**
+```yaml
+# What we learned conceptually:
+Control Plane: "Azure manages this"
+Data Plane: "Your application nodes"
+
+# What you see implemented:
+System Pool: "Azure-managed Kubernetes components"
+User Pool: "Your Pulse microservices"
+Private Clusters: "Management endpoints require VPN access"
+```
+
+### 🌐 **Service Types & Networking**
+
+**From Our Study Guide:**
+- LoadBalancer: External access
+- ClusterIP: Internal communication
+- NodePort: Direct node access
+
+**In Production:**
+```yaml
+# What we learned:
+LoadBalancer: "Exposes service externally"
+ClusterIP: "Internal service communication"
+
+# What you see implemented:
+Kong Gateway (External): "LoadBalancer + Authentication + Routing"
+ClusterIP Service (Internal): "Standard Kubernetes service (what we studied)"
+Service Mesh (Advanced): "Enhanced internal communication with policies"
+```
+
+### **🔍 How to Identify Service Types from Harness Templates**
+
+**Question: How do you know from the template files what type of service gets created?**
+
+**Answer: Look at the Harness `values.yaml` configuration!**
+
+#### **1. Identifying ClusterIP Service (Standard Kubernetes)**
+
+**File to check:** `C:\AI-Services\Cirrus-ClientPatient-Microservice1\API\ClientPatientAPI\.harness\values.yaml`
+
+```yaml
+# ClusterIP Service Configuration:
+service:
+  enabled: true                    # ← This creates ClusterIP Service
+  # target_port: 8080             # ← Port for internal communication
+  # type: ClusterIP               # ← Default type (usually omitted)
+```
+
+**What this creates in Production:**
+- Object: `dev-clientpatient-api-svc`
+- Type: ClusterIP Service
+- Purpose: Internal pod-to-pod communication
+- Access: `http://dev-clientpatient-api-svc:8080` (from within cluster)
+
+#### **2. Identifying Kong Gateway (Enhanced LoadBalancer)**
+
+**File to check:** Same `values.yaml` file
+
+```yaml
+# Kong Gateway Configuration:
+ingress:
+  routes:
+    primary:
+      enabled: true                # ← This creates Kong Gateway route
+      path: /pims/clientpatient-api/  # ← External path
+      # Automatically creates LoadBalancer-style access
+```
+
+**What this creates in Production:**
+- Object: `dev-clientpatient-api-primary`
+- Type: Kong Gateway route (enhanced LoadBalancer)
+- Purpose: External internet access
+- Access: `https://gateway-dev.cvetgss.io/pims/clientpatient-api/`
+
+#### **3. Decision Matrix from Template Files**
+
+```
+Configuration Check:
+┌─────────────────────┬─────────────────────┬─────────────────────┐
+│ Template Setting    │ Creates             │ Purpose             │
+├─────────────────────┼─────────────────────┼─────────────────────┤
+│ service:            │ ClusterIP Service   │ Internal access     │
+│   enabled: true     │ (dev-*-api-svc)     │ Pod → Pod           │
+├─────────────────────┼─────────────────────┼─────────────────────┤
+│ ingress:            │ Kong Gateway        │ External access     │
+│   routes:           │ (dev-*-api-primary) │ Internet → Pod      │
+│     primary:        │                     │                     │
+│       enabled: true │                     │                     │
+├─────────────────────┼─────────────────────┼─────────────────────┤
+│ Both enabled        │ Both created!       │ Dual access paths  │
+│ (Production pattern)│ ClusterIP + Kong    │ Internal + External │
+└─────────────────────┴─────────────────────┴─────────────────────┘
+```
+
+#### **4. Real-World kubectl Commands to Verify**
+
+**Check ClusterIP Service:**
+```bash
+kubectl get service dev-clientpatient-api-svc -n dev-cirrus-clientpatient
+# Output shows:
+# TYPE: ClusterIP
+# CLUSTER-IP: 10.xxx.xxx.xxx (internal only)
+# EXTERNAL-IP: <none>
+```
+
+**Check Kong Gateway:**
+```bash
+kubectl get ingress -n dev-cirrus-clientpatient
+# Or check Kong-specific resources:
+kubectl get kongingress -n dev-cirrus-clientpatient
+```
+
+#### **5. From Harness Service Definition File**
+
+**File to check:** `C:\AI-Services\Cirrus-ClientPatient-Microservice1\API\ClientPatientAPI\.harness\service\clientpatient_api.yaml`
+
+```yaml
+# This file tells Harness WHAT to deploy:
+service:
+  serviceDefinition:
+    type: Kubernetes               # ← Uses Kubernetes manifests
+    spec:
+      manifests:                   # ← Points to K8s templates that interpret values.yaml
+        - manifest:
+            identifier: Service    # ← Will create Service based on values.yaml
+            type: K8sManifest
+        - manifest:
+            identifier: Ingress    # ← Will create Ingress based on values.yaml  
+            type: K8sManifest
+```
+
+#### **6. Template Processing Flow**
+
+```
+values.yaml Configuration:
+  ↓
+Harness Template Engine (similar to Helm):
+  ↓
+Generated Kubernetes YAML:
+
+# From service.enabled: true
+apiVersion: v1
+kind: Service
+metadata:
+  name: dev-clientpatient-api-svc
+spec:
+  type: ClusterIP                  # ← Standard Kubernetes ClusterIP
+  ports:
+  - port: 8080
+  selector:
+    app: clientpatient-api
+
+---
+# From ingress.routes.primary.enabled: true  
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: dev-clientpatient-api-primary
+  annotations:
+    konghq.com/plugins: "rate-limiting, auth"  # ← Kong-specific annotations
+spec:
+  rules:
+  - host: gateway-dev.cvetgss.io
+    http:
+      paths:
+      - path: /pims/clientpatient-api/
+        backend:
+          service:
+            name: dev-clientpatient-api-svc   # ← Points to ClusterIP Service!
+            port:
+              number: 8080
+```
+
+#### **7. Quick Identification Guide**
+
+**To quickly identify what gets created, check these files:**
+
+```bash
+# 1. Check values.yaml for configuration:
+cat C:\AI-Services\Cirrus-ClientPatient-Microservice1\API\ClientPatientAPI\.harness\values.yaml
+
+# Look for:
+service:
+  enabled: true     # ← ClusterIP will be created
+
+ingress:
+  routes:
+    primary:
+      enabled: true  # ← Kong Gateway will be created
+
+# 2. Check environment overrides for differences:
+cat C:\AI-Services\Cirrus-ClientPatient-Microservice1\API\ClientPatientAPI\.harness\overrides\prod\values.yaml
+
+# Production might have:
+service:
+  enabled: true
+  replicas: 5       # ← More replicas than DEV
+
+ingress:
+  routes:
+    primary:
+      enabled: true
+      rate_limit: 1000  # ← Different limits per environment
+```
+
+**Summary: Both services exist because BOTH `service.enabled: true` AND `ingress.routes.primary.enabled: true` are set in the values.yaml - this is the production pattern for dual access (internal + external)!**
+
+---
+
+*This guide connects theoretical Kubernetes knowledge with real-world enterprise implementation patterns used in the Pulse platform.*
