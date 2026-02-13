@@ -609,73 +609,8 @@ Unauthorized Service → ClientPatient API:
 
 ---
 
-*This guide demonstrates how foundational Kubernetes concepts scale to enterprise production environments with additional layers for security, routing, and operational management.*
-│ Resource Usage  │ Low (system overhead only)          │
-└─────────────────┴──────────────────────────────────────┘
 
-Control Plane Components (Azure Managed - NOT in System Pool):
-┌─────────────────┬──────────────────────────────────────┐
-│ Location        │ Azure's managed infrastructure       │
-│ Components      │ • API Server                        │
-│                 │ • Scheduler                         │
-│                 │ • Controller Manager                │
-│                 │ • etcd                              │
-│ Access          │ Via private endpoints (VPN required)│
-│ Management      │ Fully managed by Azure              │
-└─────────────────┴──────────────────────────────────────┘
 
-**From Our Original Study:**
-```yaml
-# What we learned:
-Control Plane: "API Server, Scheduler, Controller Manager"
-Data Plane: "kubelet, kube-proxy, container runtime"
-
-# What you see in production:
-Control Plane: "Fully managed by Azure (separate from any node pool)"
-System Pool: "Essential node-level components (part of Data Plane)"
-User Pool: "Your application workloads"
-```
-
-#### **User Pool** - Spot.io Managed
-```
-User Pool Characteristics:
-┌─────────────────┬──────────────────────────────────────┐
-│ Management      │ Spot.io Ocean Console               │
-│ Purpose         │ Application workloads                │
-│ Components      │ • Pulse microservices               │
-│                 │ • Application databases             │
-│                 │ • Custom applications               │
-│                 │ • Business logic containers         │
-│ Scaling         │ Automatic via Spot.io algorithms    │
-│ Instance Types  │ Spot instances (cost optimized)     │
-│ Node Types      │ Various VM sizes based on workload  │
-└─────────────────┴──────────────────────────────────────┘
-```
-
-**Reference to Our Original Study:**
-```
-From Our Study Guide - Remember the 26-Step AKS Process?
-
-Step 5: "Azure creates worker nodes in your subscription"
-Step 6: "kubelet starts on each node and registers with API Server"
-
-In Production:
-├── System Pool Nodes
-│   ├── kubelet (registers with Azure-managed API Server)
-│   ├── kube-proxy (handles Service networking)
-│   └── CoreDNS (provides DNS for the cluster)
-│
-└── User Pool Nodes  
-    ├── kubelet (registers with same API Server)
-    ├── kube-proxy (handles Service networking)
-    ├── Your Pulse microservices (Pods)
-    └── Application databases (Pods)
-```
-
-**Why Two Pools?**
-- **System Pool**: Critical infrastructure that must always be available
-- **User Pool**: Cost-optimized nodes that can be terminated/replaced for savings
-- **Isolation**: System components protected from application resource pressure
 
 ### Infrastructure as Code Implementation
 
