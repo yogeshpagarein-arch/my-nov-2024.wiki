@@ -1,5 +1,37 @@
 # SECTION 5: Terraform Infrastructure Implementation
+## 🏗️ **Terraform Infrastructure Implementation**
 
+### **⚠️ Important Scope Clarification**
+
+**What Terraform Does:**
+- **Creates the cluster infrastructure** (AKS cluster, node pools, networking)
+- **Sets up the foundation** where your applications will run
+- **Configures security** (private endpoints, RBAC, network policies)
+
+**What Terraform Does NOT Do:**
+- **Deploy applications** (your Pulse microservices)
+- **Create Kubernetes objects** (Deployments, Services, ConfigMaps)
+- **Manage application lifecycle** (updates, rollbacks, scaling)
+
+```
+Infrastructure vs Application Deployment:
+┌─────────────────────────────────────────────────────────────────┐
+│                    Terraform (Infrastructure)                   │
+│  ├── Creates AKS cluster                                       │
+│  ├── Sets up node pools (system + user)                       │
+│  ├── Configures networking (private endpoints, subnets)        │
+│  ├── Sets up security (RBAC, identity)                        │
+│  └── Provisions monitoring (Log Analytics, etc.)              │
+└─────────────────────────────────────────────────────────────────┘
+                              ↓
+┌─────────────────────────────────────────────────────────────────┐
+│             Application Deployment (Separate Process)           │
+│  ├── YAML Manifests (Deployments, Services, Ingress)          │
+│  ├── Helm Charts (templated Kubernetes resources)             │
+│  ├── GitOps (Argo CD, Flux for continuous deployment)         │
+│  └── CI/CD Pipelines (Azure DevOps, GitHub Actions)           │
+└─────────────────────────────────────────────────────────────────┘
+```
 ## Repository Structure & Management
 
 The complete cluster infrastructure is defined using **Terraform** in the `platform-infrastructure` repository:
