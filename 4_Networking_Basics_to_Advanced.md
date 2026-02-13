@@ -19,6 +19,158 @@ Your browser connects to: 142.250.191.14
 - **CNAME Record**: Points domain to another domain (`www.example.com → example.com`)
 - **Host File**: Local DNS override on your computer
 
+### Understanding Host File (Local DNS Override)
+
+**What is a Host File?**
+The host file is a **local text file on your computer** that acts as a **manual DNS override**. It tells your computer "when you see this domain name, use this IP address instead of asking DNS servers."
+
+**Location of Host Files:**
+```
+Windows: C:\Windows\System32\drivers\etc\hosts
+Mac/Linux: /etc/hosts
+```
+
+**How Host File Works:**
+
+**Normal DNS Resolution:**
+```
+1. You type: google.com
+2. Computer asks DNS server: "What IP is google.com?"
+3. DNS server responds: "142.250.191.14"
+4. Computer connects to: 142.250.191.14
+```
+
+**With Host File Override:**
+```
+1. You type: google.com
+2. Computer checks HOST FILE FIRST
+3. Host file says: "google.com is 192.168.1.100"
+4. Computer connects to: 192.168.1.100 (ignores real DNS)
+```
+
+**Real Example - Internal Gateway:**
+```
+# Host file entry:
+10.62.0.8    k8s-gateway-oss-internal-dev-us-c01.cvetgss.io
+
+What happens:
+1. You type: https://k8s-gateway-oss-internal-dev-us-c01.cvetgss.io
+2. Computer checks host file
+3. Finds entry: points to 10.62.0.8
+4. Computer connects to private IP: 10.62.0.8
+5. Bypasses public DNS entirely
+```
+
+**Why Use Host File for Internal Gateway?**
+
+**Problem:**
+- Internal gateway uses private IP addresses (10.62.0.8)
+- Private IPs are not accessible from public DNS
+- Domain `k8s-gateway-oss-internal-dev-us-c01.cvetgss.io` doesn't exist in public DNS
+
+**Solution:**
+```
+# Add to host file:
+10.62.0.8    k8s-gateway-oss-internal-dev-us-c01.cvetgss.io
+
+Now your computer knows:
+- This domain = private IP 10.62.0.8
+- Only works when connected to VPN
+- Only affects YOUR computer
+```
+
+**Host File Format:**
+```
+# IP Address    Domain Name    [Optional Aliases]
+127.0.0.1       localhost
+10.62.0.8       k8s-gateway-oss-internal-dev-us-c01.cvetgss.io
+10.62.128.8     k8s-gateway-oss-internal-qa-us-c01.cvetgss.io
+```
+
+**Host File Priority:**
+```
+Priority Order (Highest to Lowest):
+1. HOST FILE (your computer)
+2. DNS Cache (temporary storage)
+3. DNS Servers (public/corporate DNS)
+4. Root DNS Servers (internet infrastructure)
+```
+
+**Common Host File Use Cases:**
+
+**1. Development/Testing:**
+```
+# Test local development
+127.0.0.1    myapp.local
+192.168.1.100    staging.mycompany.com
+```
+
+**2. Corporate Internal Services:**
+```
+# Access private company services
+10.0.1.50    intranet.mycompany.com
+10.0.1.75    internal-api.mycompany.com
+```
+
+**3. Blocking Websites:**
+```
+# Block unwanted sites (redirect to nowhere)
+127.0.0.1    facebook.com
+127.0.0.1    instagram.com
+```
+
+**4. Bypass DNS Issues:**
+```
+# Direct IP when DNS is broken
+8.8.8.8    google-dns.temp
+```
+
+**Important Host File Rules:**
+
+**✅ Good Practices:**
+- Always backup original host file before changes
+- Add comments with `#` to explain entries
+- Use proper IP format (IPv4: 192.168.1.1)
+- Test changes with `ping` command
+
+**❌ Common Mistakes:**
+- Forgetting to save file as Administrator/root
+- Using wrong IP format
+- Leaving old entries (causes confusion)
+- Not restarting applications after changes
+
+**How to Edit Host File (Windows):**
+```powershell
+# 1. Open PowerShell as Administrator
+# 2. Open host file in notepad
+notepad C:\Windows\System32\drivers\etc\hosts
+
+# 3. Add entry
+10.62.0.8    k8s-gateway-oss-internal-dev-us-c01.cvetgss.io
+
+# 4. Save file
+# 5. Test connection
+ping k8s-gateway-oss-internal-dev-us-c01.cvetgss.io
+```
+
+**Verification Commands:**
+```powershell
+# Check if host file entry works
+ping k8s-gateway-oss-internal-dev-us-c01.cvetgss.io
+
+# Expected result:
+# Reply from 10.62.0.8: bytes=32 time<1ms TTL=64
+
+# Clear DNS cache (if needed)
+ipconfig /flushdns
+```
+
+**Security Considerations:**
+- Host file changes require Administrator privileges
+- Malware often modifies host files to redirect traffic
+- Corporate policies may restrict host file modifications
+- Changes affect entire computer, all users
+
 ### What is Cloudflare?
 
 **Cloudflare** is a **Content Delivery Network (CDN)** and **DNS service** that sits between users and your servers.
