@@ -1,25 +1,269 @@
-# Production AKS Architecture Guide
-*Real-World Implementation of Kubernetes Concepts*
+# SECTION 1: Foundation Concepts
 
-## Table of Contents
+## What We Studied vs Production Reality
 
-### **SECTION 1: Service Types & Internal Communication**
-- [Production Service Architecture Pattern](#production-service-architecture-pattern)
-- [Understanding the Dual Service Pattern](#understanding-the-dual-service-pattern)
-- [Complete Traffic Flow Architecture](#complete-traffic-flow-architecture)
+### 📚 **Connecting Theory to Practice**
 
-### **SECTION 2: Service Mesh (Internal Security)**
-- [Service Mesh Architecture](#service-mesh-architecture)
-- [Real Production Mesh Example](#real-production-mesh-example)
-- [Complete Request Flow Examples](#complete-request-flow-examples)
+**From Our Study Guide vs Production Implementation:**
 
-### **SECTION 3: External Access (Kong Gateway)**
-- [Kong Gateway Architecture](#kong-gateway-architecture)
-- [Gateway Testing & Validation](#gateway-testing--validation)
+| **Study Concept** | **Production Reality** | **Example** |
+|-------------------|------------------------|-------------|
+| **Control Plane vs Data Plane** | Azure-managed Control Plane in AKS | Private endpoints for cluster management |
+| **Service Types (ClusterIP, LoadBalancer)** | ClusterIP + Kong Gateway pattern | `dev-clientpatient-api-svc` (ClusterIP) + `dev-clientpatient-api-primary` (Kong route) |
+| **Raw YAML deployment** | Harness templates with values.yaml | Environment-specific configuration management |
+| **Manual kubectl commands** | Automated CI/CD pipelines | Harness.io deployment automation |
+| **Single cluster concepts** | Multi-cluster, multi-region strategy | DEV(1) → QA(1) → INT(2) → PROD(2) clusters |
+
+### 🎯 **Key Production Patterns You'll See**
+
+**1. Dual Service Architecture:**
+```
+What We Studied:
+└── One ClusterIP service for internal communication
+
+Production Pattern:
+├── dev-clientpatient-api-svc (ClusterIP: 10.234.241.80) ← Standard Kubernetes service
+└── dev-clientpatient-api-primary (ClusterIP: 10.234.241.251) ← Kong Gateway route configuration
+```
+
+**2. Environment Management:**
+```
+What We Studied:
+└── Single environment with hardcoded values
+
+Production Pattern:
+├── values.yaml (base configuration)
+├── dev environment overrides
+├── qa environment overrides
+└── prod environment overrides
+```
+
+**3. Security Layers:**
+```
+What We Studied:
+└── Basic Kubernetes RBAC
+
+Production Pattern:
+├── Azure AD integration (cluster access)
+├── Service Mesh (pod-to-pod security)
+├── Kong Gateway (external access control)
+└── Network policies (traffic isolation)
+```
 
 ---
 
-## **SECTION 1: Service Types & Internal Communication**
+## **SECTION 2: Infrastructure Foundation**
+
+## Cluster Architecture Overview
+
+### Two-Tier Cluster Strategy
+
+#### **Regular Clusters** - Application Workloads
+Regular clusters host the main Pulse microservices and handle the primary application load:
+
+```
+Environment Distribution:
+┌─────────────────┬──────────────────┬────────────────────┐
+│ Environment     │ Clusters         │ Purpose            │
+├─────────────────┼──────────────────┼────────────────────┤
+│ DEV             │ 1 cluster        │ Development        │
+│ QA              │ 1 cluster        │ Quality Assurance  │
+│ INT             │ 2 clusters       │ Integration Testing│
+│ PROD            │ 2 clusters       │ Production         │
+└─────────────────┴──────────────────┴────────────────────┘
+
+Geographic Distribution (INT & PROD):
+┌─────────────────┬──────────────────┬────────────────────┐
+│ Cluster Role    │ Region           │ Purpose            │
+├─────────────────┼──────────────────┼────────────────────┤
+│ Primary         │ Central US       │ Active traffic     │
+│ Failover        │ East US2         │ Disaster recovery  │
+└─────────────────┴──────────────────┴────────────────────┘
+```
+
+#### **Shared Clusters** - Common Services
+```
+Shared Cluster Distribution:
+┌─────────────────┬──────────────────┬────────────────────┐
+│ Environment     │ Services Hosted  │ Used By            │
+├─────────────────┼──────────────────┼────────────────────┤
+│ INT Shared      │ Auth, Logging,   │ DEV, QA, INT envs  │
+│                 │ Service Mesh     │                    │
+├─────────────────┼──────────────────┼────────────────────┤
+│ PROD Shared     │ Auth, Logging,   │ PROD environment   │
+│                 │ Service Mesh     │                    │
+└─────────────────┴──────────────────┴────────────────────┘
+```
+
+### Node Pool Architecture
+
+**Control Plane Components (Azure Managed - NOT in System Pool):**
+```
+┌─────────────────┬──────────────────────────────────────┐
+│ Location        │ Azure's managed infrastructure       │
+│ Components      │ • API Server                        │
+│                 │ • Scheduler                         │
+│                 │ • Controller Manager                │
+│                 │ • etcd                              │
+│ Access          │ Via private endpoints (VPN required)│
+│ Management      │ Fully managed by Azure              │
+│ Resource Usage  │ Low (system overhead only)          │
+└─────────────────┴──────────────────────────────────────┘
+```
+
+**From Our Original Study:**
+```yaml
+# What we learned:
+Control Plane: "API Server, Scheduler, Controller Manager"
+Data Plane: "kubelet, kube-proxy, container runtime"
+
+# What you see in production:
+Control Plane: "Fully managed by Azure (separate from any node pool)"
+System Pool: "Essential node-level components (part of Data Plane)"
+User Pool: "Your application workloads"
+```
+
+Each cluster contains two distinct node pools:
+
+#### **System Pool** - Azure Managed
+```
+System Pool Components (Data Plane):
+┌─────────────────┬──────────────────────────────────────┐
+│ Management      │ Azure Portal                         │
+│ Purpose         │ Kubernetes node-level components    │
+│ Components      │ • kube-proxy (networking)           │
+│                 │ • CoreDNS (DNS resolution)          │
+│                 │ • Azure CNI (container networking)  │
+│                 │ • Cluster autoscaler (node scaling) │
+│                 │ • Azure Monitor agents              │
+│                 │ • Security agents                   │
+│ Scaling         │ Manual through Azure Portal         │
+│ Instance Types  │ Standard VMs (consistent)           │
+└─────────────────┴──────────────────────────────────────┘
+```
+
+#### **User Pool** - Spot.io Managed
+```
+User Pool Characteristics:
+┌─────────────────┬──────────────────────────────────────┐
+│ Management      │ Spot.io Ocean Console               │
+│ Purpose         │ Application workloads                │
+│ Components      │ • Pulse microservices               │
+│                 │ • Application databases             │
+│                 │ • Kong Gateway                      │
+│                 │ • Service Mesh components           │
+│ Scaling         │ Automatic via Spot.io algorithms    │
+│ Instance Types  │ Spot instances (cost optimized)     │
+│ Node Types      │ Various VM sizes based on workload  │
+└─────────────────┴──────────────────────────────────────┘
+```
+
+**Reference to Our Original Study:**
+```
+From Our Study Guide - Remember the 26-Step AKS Process?
+
+Step 5: "Azure creates worker nodes in your subscription"
+Step 6: "kubelet starts on each node and registers with API Server"
+
+In Production:
+├── System Pool Nodes
+│   ├── kubelet (registers with Azure-managed API Server)
+│   ├── kube-proxy (handles Service networking)
+│   └── CoreDNS (provides DNS for the cluster)
+│
+└── User Pool Nodes  
+    ├── kubelet (registers with same API Server)
+    ├── kube-proxy (handles Service networking)
+    ├── Your Pulse microservices (Pods)
+    └── Application databases (Pods)
+```
+
+**Why Two Pools?**
+- **System Pool**: Critical infrastructure that must always be available
+- **User Pool**: Cost-optimized nodes that can be terminated/replaced for savings
+- **Isolation**: System components protected from application resource pressure
+
+---
+
+## Infrastructure as Code (Terraform)
+
+### Repository Structure & Management
+
+The complete cluster infrastructure is defined using **Terraform** in the `platform-infrastructure` repository:
+
+```
+C:\AI-Services\platform-infrastructure
+├── azure/
+│   └── k8s-cluster-infra/           # AKS cluster definitions
+│       ├── main.tf                  # Primary resource definitions
+│       ├── variables.tf             # Input variables
+│       ├── terraform.tf             # Terraform & provider config
+│       ├── outputs.tf               # Export values
+│       ├── data.tf                  # Data source lookups
+│       ├── locals.tf                # Computed local values
+│       │
+│       ├── tfvars/                  # Environment-specific values
+│       │   ├── dev-core.tfvars      # DEV environment
+│       │   ├── qa-core.tfvars       # QA environment
+│       │   ├── int-core.tfvars      # INT Primary
+│       │   ├── int-fa.tfvars        # INT Failover
+│       │   ├── prod-core.tfvars     # PROD Primary
+│       │   ├── prod-fa.tfvars       # PROD Failover
+│       │   ├── shared-int.tfvars    # Shared INT
+│       │   └── shared-prod.tfvars   # Shared PROD
+│       │
+│       └── backend/                 # Terraform state config
+│           ├── dev-core.tfbackend   # DEV state location
+│           ├── qa-core.tfbackend    # QA state location
+│           ├── int-core.tfbackend   # INT Primary state
+│           ├── int-fa.tfbackend     # INT Failover state
+│           ├── prod-core.tfbackend  # PROD Primary state
+│           ├── prod-fa.tfbackend    # PROD Failover state
+│           ├── shared-int.tfbackend # Shared INT state
+│           └── shared-prod.tfbackend# Shared PROD state
+└── .harness/                        # Harness CI/CD pipelines
+    └── Azure-K8S/                   # Deployment automation
+```
+
+## Cluster Access & Security
+
+### Private Endpoint Architecture
+
+Each cluster has ONE management endpoint (API Server gateway):
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                     Management Endpoints                        │
+├─────────────────────────────────────────────────────────────────┤
+│ DEV     │ 10.62.0.4      │ k8s-aks-dev-us-c01-pr-f44fv32n...   │
+│ QA      │ 10.62.128.4    │ k8s-aks-qa-us-c01-pr-fhyr8ude...    │
+│ INT-PR  │ 10.63.0.4      │ k8s-aks-int-us-c01-pr-g08iorb4...   │
+│ INT-FA  │ 10.63.128.4    │ k8s-aks-int-us-c01-fa-9433b2jo...   │
+│ PROD-PR │ 10.64.0.4      │ k8s-aks-prod-us-c01-pr-5eg1lrw3...  │
+│ PROD-FA │ 10.65.0.4      │ k8s-aks-prod-us-c01-fa-whcu65f9...  │
+│ SH-INT  │ 10.66.8.4      │ shared-aks-int-us-c01-pr-b42cevr2...│
+│ SH-PROD │ 10.66.16.4     │ shared-aks-prod-us-c01-pr-gibr10k4..│
+└─────────────────────────────────────────────────────────────────┘
+```
+
+**Why Called "Management Endpoint"?**
+- **Purpose**: Manages/controls the entire cluster
+- **Gateway**: Single entry point to ALL Control Plane operations  
+- **What flows through it**: kubectl commands, API calls, cluster administration
+
+### VPN + Private Endpoint Flow
+
+```
+When you run: kubectl get pods
+
+Step 1: Your workstation → (via GlobalProtect VPN)
+Step 2: Private DNS resolves → 10.62.0.4 (DEV cluster)
+Step 3: Private endpoint → API Server
+Step 4: API Server queries → etcd (for pod data)
+Step 5: API Server returns → pod list to you
+```
+
+---
 
 ## Service Types & Internal Communication
 
@@ -104,50 +348,19 @@ https://gateway-dev.cvetgss.io/pims/clientpatient-api/api/v1/ping
 4. ClusterIP service load-balances to healthy API pods
 5. API pod processes request and returns response
 
-Internal Request Flow:
+Internal Gateway Request Flow:
+https://k8s-gateway-oss-internal-dev-us-c01.cvetgss.io/pims/clientpatient-api/api/v1/ping
+
+1. VPN connection provides access to private network
+2. Host file resolves internal gateway URL to 10.62.0.8
+3. Internal Kong Gateway receives request
+4. Kong Gateway looks up route in dev-clientpatient-api-primary (10.234.241.251)
+5. Route config points to dev-clientpatient-api-svc (10.234.241.80)
+6. ClusterIP service load-balances to healthy API pods
+7. API pod processes request and returns response
+
+Pod-to-Pod Internal Request Flow:
 Another Pod → dev-clientpatient-api-svc (10.234.241.80) → API pods
-```
-
-### Service Exposure Pattern
-
-**Internal Communication (ClusterIP):**
-```yaml
-# dev-clientpatient-api-svc (what you see in Dynatrace)
-service:
-  enabled: true                    # Creates ClusterIP service
-  # Allows other pods to call: http://dev-clientpatient-api-svc:8080
-```
-
-**External Access (Kong Gateway - Enhanced LoadBalancer):**
-```yaml
-# dev-clientpatient-api-primary (what you see in Dynatrace) 
-ingress:
-  routes:
-    primary:
-      enabled: true
-      path: /pims/clientpatient-api/
-      # External access: https://gateway-dev.cvetgss.io/pims/clientpatient-api/
-```
-
-**Same Pods, Different Access Methods:**
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                    Same C# API Pods                             │
-│  ├── Container: covetrus/cirrus-clientpatient-microservice/api  │
-│  ├── Replicas: Multiple pods for high availability              │
-│  └── Health Check: /api/v1/ping                                │
-└─────────────────────────────────────────────────────────────────┘
-                              ↑
-          ┌───────────────────────────────────────┐
-          │                                       │
-    ┌─────────────────┐                 ┌─────────────────┐
-    │ ClusterIP       │                 │ Kong Ingress    │
-    │ Service         │                 │ (LoadBalancer   │
-    │                 │                 │ + Auth)         │
-    │ Internal:       │                 │ External:       │
-    │ Other pods →    │                 │ Internet →      │
-    │ api-svc:8080    │                 │ /pims/client... │
-    └─────────────────┘                 └─────────────────┘
 ```
 
 ### How This Connects to Our Study
@@ -160,315 +373,6 @@ ingress:
 **In Production:**
 - Two services per application (standard + gateway config)
 - Automated service creation via Harness templates
-
----
-
-## **SECTION 2: Service Mesh (Internal Security)**
-
-## Service Mesh Architecture
-
-### What is Service Mesh?
-
-A **Service Mesh** is a security and communication layer that sits between services in Kubernetes. Think of it as a "smart network" that controls how services talk to each other.
-
-**Traditional Kubernetes (No Mesh):**
-```
-Service A → Direct Network Call → Service B
-```
-
-**With Service Mesh:**
-```
-Service A → [Mesh Sidecar] → [Permission Check] → [Mesh Sidecar] → Service B
-                ↑                                        ↑
-         Sidecar Container                        Sidecar Container
-         (One per Pod)                           (One per Pod)
-```
-
-### Sidecar Pattern Implementation
-
-**Each Pod Gets Exactly ONE "Sidecar" Container:**
-```
-Your Pod:
-┌─────────────────────────────────────────┐
-│ Main Container (Your App)               │
-│ ├── clientpatient-api                  │
-│ └── Port 8080                          │
-├─────────────────────────────────────────┤
-│ Sidecar Container (Mesh Proxy)          │
-│ ├── Envoy/Kuma proxy                   │
-│ ├── Intercepts ALL network traffic     │
-│ └── Enforces security policies         │
-└─────────────────────────────────────────┘
-```
-
-### Zero Trust Security Model
-
-**Default Security Stance:**
-- ❌ **Block All Internal Traffic**: Services on mesh cannot communicate by default
-- ✅ **Allow External Traffic**: Services can still call external APIs (Google, databases outside mesh)
-- ✅ **Allow Ingress Traffic**: External requests through Kong Gateway work normally
-
-**What This Means:**
-```
-Blocked by Default:
-clientpatient-api → other-microservice  ❌ DENIED
-
-Still Allowed:
-Internet → Kong Gateway → clientpatient-api  ✅ ALLOWED
-clientpatient-api → External Database       ✅ ALLOWED  
-clientpatient-api → Google APIs            ✅ ALLOWED
-```
-
-## Real Production Mesh Example
-
-### ClientPatient API Mesh Configuration
-
-**Actual Configuration from values.yaml:**
-```yaml
-mesh:
-  enabled: true
-  traffic_permission:
-    allowed_services:
-      - clientpatient-client-stateconsumer
-```
-
-**What This Configuration Does:**
-1. **Enables mesh** for ClientPatient API pods
-2. **Blocks all internal calls** to ClientPatient API by default
-3. **Allows only** the Azure Function `clientpatient-client-stateconsumer` to call ClientPatient API
-4. **Does NOT affect** external gateway URLs
-
-### How Mesh Integrates with Your Services
-
-**Service Mesh + ClusterIP Integration:**
-
-```
-Azure Function Call Flow:
-1. Event triggers Azure Function pod
-2. Function needs to call ClientPatient API
-3. Function's mesh sidecar intercepts the call
-4. Sidecar presents identity: "dev-clientpatient-client-stateconsumer"
-5. Mesh permission check: Match found in allowed_services → ALLOW
-6. Authorized request sent to dev-clientpatient-api-svc (10.234.241.80)
-7. ClusterIP Service forwards request to ClientPatient API pod
-8. ClientPatient API pod's mesh sidecar receives the pre-authorized request
-9. Call proceeds to ClientPatient API application
-
-🔍 CLARIFICATION: The ClusterIP service (dev-clientpatient-api-svc) acts as a 
-   load balancer/router between the mesh authorization and the API pods
-```
-
-### Complete Request Flow Examples
-
-#### **Example 1: Authorized Internal Request (Azure Function)**
-
-```
-Azure Function → ClientPatient API:
-
-1. Function Pod: Needs to call ClientPatient API
-2. Function Mesh Sidecar: Intercepts outbound call
-3. Mesh Permission Check: "Is dev-clientpatient-client-stateconsumer allowed?"
-4. Permission Result: ✅ Found in allowed_services list
-5. Authorized Forward: Function → dev-clientpatient-api-svc (10.234.241.80)
-6. ClusterIP Service: Load balances to API pods
-7. API Mesh Sidecar: Receives pre-authorized request
-8. API Pod: Processes request
-9. Response Chain: API Pod → ClusterIP → Function Pod
-```
-
-#### **Example 2: Blocked Internal Request (Mesh Security)**
-
-```
-Unauthorized Service → ClientPatient API:
-
-1. Random Pod: Tries to call ClientPatient API
-2. Pod Mesh Sidecar: Intercepts outbound call
-3. Mesh Permission Check: "Is this pod allowed?"
-4. Permission Result: ❌ NOT found in allowed_services list
-5. Request Blocked: Sidecar returns 403/500 error
-6. ClusterIP Service: Never receives the request
-7. Error Response: Pod receives "Access Denied"
-```
-
-### Key Mesh Architecture Points
-
-**🚨 Key Answer: Does Mesh Affect Gateway URLs?**
-
-**NO! Here's exactly why:**
-
-**🔒 Service Mesh (Kuma/Kong Mesh):**
-- **Controls**: Pod-to-pod communication **INSIDE** the cluster
-- **Does NOT affect**: External gateway URLs like `https://gateway-dev.cvetgss.io/pims/clientpatient-api/ping`
-
-**Traffic Separation:**
-```
-Layer 1: External Access (Kong Gateway)
-Internet → Kong Gateway → ClientPatient API
-         ↑ Mesh has NO impact here
-
-Layer 2: Internal Access (Service Mesh)  
-Azure Function → Mesh Check → ClientPatient API
-               ↑ Mesh policies apply here
-```
-
----
-
-## **SECTION 3: External Access (Kong Gateway)**
-
-## Kong Gateway Architecture
-
-### External vs Internal Gateway Access
-
-Kong Gateway provides two access methods to the **same backend services**:
-
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                        AKS Cluster                              │
-│                                                                 │
-│  ┌──────────────────┐    ┌─────────────────────────────────────┐│
-│  │   Kong Gateway   │    │        Backend Services            ││
-│  │   (LoadBalancer) │────┤                                    ││
-│  │                  │    │  ┌─────────────────────────────────┐││
-│  │ Routes via       │    │  │dev-clientpatient-api-primary   ││
-│  │ route configs    │    │  │(Kong Route: 10.234.241.251)    ││
-│  │                  │    │  └─────────────────────────────────┘││
-│  └──────────────────┘    │             │                      ││
-│                          │             ▼                      ││
-│                          │  ┌─────────────────────────────────┐││
-│                          │  │dev-clientpatient-api-svc        ││
-│                          │  │(ClusterIP: 10.234.241.80)      ││
-│                          │  └─────────────────────────────────┘││
-│                          │             │                      ││
-│                          │             ▼                      ││
-│                          │  ┌─────────────────────────────────┐││
-│                          │  │ClientPatient API Pods           ││
-│                          │  │(Your actual application)        ││
-│                          │  └─────────────────────────────────┘││
-│                          └─────────────────────────────────────┘│
-└─────────────────────────────────────────────────────────────────┘
-             │                           │
-             │                           │
-      ┌──────▼──────┐               ┌────▼────┐
-      │  External   │               │Internal │
-      │   Access    │               │ Access  │
-      └─────────────┘               └─────────┘
-            │                           │
-    ┌───────▼──────┐              ┌─────▼─────┐
-    │ Public Load  │              │Private IP │
-    │ Balancer     │              │10.62.0.8  │
-    │ (Azure LB)   │              │(hosts file)│
-    └──────────────┘              └───────────┘
-            │                           │
-    ┌───────▼──────┐              ┌─────▼─────┐
-    │gateway-dev   │              │k8s-gateway│
-    │.cvetgss.io   │              │-oss-internal│
-    │              │              │-dev.cvetgss│
-    │              │              │.io         │
-    └──────────────┘              └───────────┘
-```
-
-### Gateway Access Types
-
-#### **🌐 External Gateway (Public Internet)**
-- **URL Pattern:** `https://gateway-{env}.cvetgss.io`
-- **Example:** `https://gateway-dev.cvetgss.io/pims/clientpatient-api/api/v1/ping`
-- **Access Control:** Cloudflare, GlobalProtect VPN, Pingdom, ImpervaWAF
-- **Port:** 443 (HTTPS) only
-- **Flow:** `Internet → Cloudflare → Azure Load Balancer → Kong Gateway → dev-clientpatient-api-primary → dev-clientpatient-api-svc`
-- **⚠️ Current Status:** 404 Not Found (Path configuration issue)
-
-#### **🏠 Internal Gateway (Private Network)**
-- **URL Pattern:** `https://k8s-gateway-oss-internal-{env}-us-c01.cvetgss.io`
-- **Example:** `https://k8s-gateway-oss-internal-dev-us-c01.cvetgss.io/pims/clientpatient-api/api/v1/ping`
-- **Access Control:** VPN/Corporate network required
-- **Host File Required:** `10.62.0.8 k8s-gateway-oss-internal-dev-us-c01.cvetgss.io`
-- **Flow:** `VPN/Corporate Network → Private IP → Kong Gateway → dev-clientpatient-api-primary → dev-clientpatient-api-svc`
-- **✅ Current Status:** Running (Returns "running" response)
-
-### Key Architecture Points
-
-1. **Single Kong Gateway Pod** handles both external and internal traffic
-2. **Same routing rules** apply to both entry points  
-3. **Same backend ClusterIP services** for both access methods
-4. **Different entry points** for security and performance reasons:
-   - **External:** Restricted access through security layers
-   - **Internal:** Direct access for development and troubleshooting
-
-### Complete Traffic Flow with Your Services
-
-**External Gateway Flow:**
-```
-Internet → Cloudflare → Azure Load Balancer → Kong Gateway → ClientPatient API ClusterIP
-URL: https://gateway-dev.cvetgss.io/pims/clientpatient-api/api/v1/ping
-
-1. Kong Gateway LoadBalancer receives request
-2. Kong Gateway looks up route configuration in dev-clientpatient-api-primary (10.234.241.251)
-3. Route config says: "Forward to dev-clientpatient-api-svc"  
-4. Kong Gateway forwards to dev-clientpatient-api-svc (10.234.241.80:8080)
-5. ClusterIP service load-balances to healthy API pods
-6. API pod processes request and returns response
-```
-
-**Internal Gateway Flow:**
-```
-VPN/Corporate Network → Private IP → Kong Gateway → ClientPatient API ClusterIP
-URL: https://k8s-gateway-oss-internal-dev-us-c01.cvetgss.io/pims/clientpatient-api/api/v1/ping
-
-1. VPN connection provides access to private network
-2. Host file resolves internal gateway URL to 10.62.0.8
-3. Internal Kong Gateway receives request
-4. Same routing logic: Forward to dev-clientpatient-api-svc (10.234.241.80:8080)
-5. ClusterIP service load-balances to healthy API pods
-6. API pod processes request and returns response
-```
-
-**🔍 Key Architecture Insight:**
-```
-Both Route to Same ClusterIP
-Kong Gateway → ClientPatient API ClusterIP
-
-External Gateway:  gateway-dev.cvetgss.io              → dev-clientpatient-api-svc:8080
-Internal Gateway:  k8s-gateway-oss-internal-dev-us-c01 → dev-clientpatient-api-svc:8080
-                                    ↓
-                   Same Backend Services (ClientPatient API Pods)
-```
-
----
-
-## Gateway Testing & Validation
-
-### **Comprehensive Test Results Matrix**
-
-| Test # | Type | Pre-Requisite | URL | Input Passed | Reason | STATUS |
-|--------|------|---------------|-----|--------------|---------|---------|
-| **1.1** | App Service | host file entries + VPN<br/>10.204.15.68 pims-clientpatient-api-dev.cvetgss.io | https://pims-clientpatient-api-dev.cvetgss.io/api/v1/ping | Nothing Passed | | **Running** |
-| **1.2** | Internal Gateway (Private Network Access) | host file entries + VPN<br/>10.62.0.8 k8s-gateway-oss-internal-dev-us-c01.cvetgss.io<br/>These are private IPs that bypass DNS and route directly to internal cluster IPs.<br/>VPN | https://k8s-gateway-oss-internal-dev-us-c01.cvetgss.io/pims/clientpatient-api/api/v1/ping | Nothing Passed | | **Running** |
-| **1.3** | External Gateway | VPN | https://gateway-dev.cvetgss.io/pims/clientpatient-api/api/v1/ping | Nothing Passed | | **404 not found** |
-| **2.1** | App Service | host file entries + VPN<br/>10.204.15.68 pims-clientpatient-api-dev.cvetgss.io | https://pims-clientpatient-api-dev.cvetgss.io/api/v1/clients/20FEF556-38FD-F011-832D-000D3AE2F64F | AuthZ token | because it isn't going through Kong gateway which does the AuthZ token exchange for you. | **200 OK** |
-| **2.1.1** | App Service | host file entries + VPN<br/>10.204.15.68 pims-clientpatient-api-dev.cvetgss.io | https://gateway-dev.cvetgss.io/pims/clientpatient-api/api/v1/clients/20FEF556-38FD-F011-832D-000D3AE2F64F | auth0 token + contextuserkey + activepracticekey | Goin through Kong Gateway which does AuthZ for you | **200 OK** |
-| **2.2** | Internal Gateway (Private Network Access) | host file entries + VPN<br/>10.62.0.8 k8s-gateway-oss-internal-dev-us-c01.cvetgss.io<br/>These are private IPs that bypass DNS and route directly to internal cluster IPs. | https://k8s-gateway-oss-internal-dev-us-c01.cvetgss.io/pims/clientpatient-api/api/v1/clients/15F57F66-455E-F011-8F7C-000D3AE513BB | AuthZ token | because it isn't going through Kong gateway which does the AuthZ token exchange for you. | **200 OK** |
-| **2.3** | External Gateway | Need VPN | https://gateway-dev.cvetgss.io/pims/clientpatient-api/api/v1/clients/20FEF556-38FD-F011-832D-000D3AE2F64F | auth0+contextuser+activepractice key | | **404 not found** |
-
-#### **Why Two Gateways?**
-
-1. **Security:** External access restricted through Cloudflare/WAF
-2. **Performance:** Internal access bypasses internet routing  
-3. **Troubleshooting:** Internal access works even if external security layers fail
-4. **Development:** Developers on VPN can test directly without going through Cloudflare
-
-### Testing Commands for Validation
-
-**Quick Connectivity Tests:**
-```bash
-# Test external gateway (should work from anywhere)
-curl -k https://gateway-dev.cvetgss.io/pims/clientpatient-api/api/v1/ping
-
-# Test internal gateway (VPN + hosts file required)  
-curl -k https://k8s-gateway-oss-internal-dev-us-c01.cvetgss.io/pims/clientpatient-api/api/v1/ping
-
-# Test direct cluster access (VPN required)
-curl -k https://k8s-aks-dev-us-c01-pr.cvetgss.io/pims/clientpatient-api/api/v1/ping
-```
 
 ---
 
