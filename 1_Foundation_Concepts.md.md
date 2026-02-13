@@ -224,7 +224,52 @@ C:\AI-Services\platform-infrastructure
 └── .harness/                        # Harness CI/CD pipelines
     └── Azure-K8S/                   # Deployment automation
 ```
+All this cluster infrastructure is deployed using **Terraform** from the `platform-infrastructure` repository:
 
+```
+Repository: C:\AI-Services\platform-infrastructure
+├── azure/
+│   └── k8s-cluster-infra/     # AKS cluster definitions
+│       ├── main.tf            # Cluster and node pool resources
+│       ├── variables.tf       # Environment-specific variables
+│       └── backend/           # Terraform state configuration
+└── .harness/                  # CI/CD pipeline definitions
+    └── Azure-K8S/            # Deployment automation
+```
+
+**Terraform Components:**
+```hcl
+# Example structure (simplified)
+resource "azurerm_kubernetes_cluster" "main" {
+  name     = var.cluster_name
+  location = var.location
+  
+  default_node_pool {
+    name                = "system"
+    node_count         = var.system_node_count
+    vm_size           = "Standard_D2s_v3"
+    type              = "SystemPool"
+  }
+}
+
+resource "azurerm_kubernetes_cluster_node_pool" "user" {
+  name                  = "user"
+  kubernetes_cluster_id = azurerm_kubernetes_cluster.main.id
+  vm_size              = "Standard_D4s_v3"
+  node_count           = var.user_node_count
+  
+  # Spot.io integration through labels and taints
+  node_labels = {
+    "spotinst.io/node-lifecycle" = "spot"
+  }
+}
+```
+
+**Pipeline Integration:**
+- **Terraform**: Defines infrastructure declaratively
+- **Azure-K8S Pipeline**: Automates deployment across environments
+- **Environment Promotion**: DEV → QA → INT → PROD
+- **State Management**: Shared Terraform state in Azure Storage
 ## Cluster Access & Security
 
 ### Private Endpoint Architecture
@@ -264,105 +309,3 @@ Step 5: API Server returns → pod list to you
 ```
 
 ---
-
-## Service Types & Internal Communication
-
-### Production Service Architecture Pattern
-
-**From Our Study vs Production Reality:**
-
-```
-What We Studied (Single ClusterIP):
-└── ClusterIP Service → Pod
-
-Production Pattern (Dual ClusterIP):
-├── dev-clientpatient-api-svc (ClusterIP: 10.234.241.80) → Standard K8s Service → Pods
-└── dev-clientpatient-api-primary (ClusterIP: 10.234.241.251) → Kong Route Config
-```
-
-### Understanding the Dual Service Pattern
-
-#### **Service 1: dev-clientpatient-api-svc (Standard ClusterIP)**
-
-```yaml
-# Created by: service.enabled: true in values.yaml
-apiVersion: v1
-kind: Service
-metadata:
-  name: dev-clientpatient-api-svc
-  namespace: dev-cirrus-clientpatient
-spec:
-  type: ClusterIP
-  clusterIP: 10.234.241.80
-  ports:
-  - port: 8080
-    targetPort: 8080
-    protocol: TCP
-  selector:
-    app: clientpatient-api
-```
-
-**Purpose:**
-- Standard Kubernetes service discovery
-- Internal pod-to-pod communication
-- Load balancing to healthy API pods
-- Service mesh integration point
-
-#### **Service 2: dev-clientpatient-api-primary (Kong Route Configuration)**
-
-```yaml
-# Created by: ingress.routes.primary.enabled: true in values.yaml
-apiVersion: v1
-kind: Service
-metadata:
-  name: dev-clientpatient-api-primary
-  namespace: dev-cirrus-clientpatient
-  annotations:
-    konghq.com/service-config: |
-      path: /pims/clientpatient-api/
-      backend_service: dev-clientpatient-api-svc
-spec:
-  type: ClusterIP
-  clusterIP: 10.234.241.251
-  ports:
-  - port: 8080
-    targetPort: 8080
-    protocol: TCP
-```
-
-**Purpose:**
-- Kong Gateway route configuration
-- Tells Kong how to route external requests
-- Contains path mapping and backend service info
-- Authentication and rate limiting rules
-
-### Complete Traffic Flow Architecture
-
-```
-External Request Flow:
-https://gateway-dev.cvetgss.io/pims/clientpatient-api/api/v1/ping
-
-1. Kong Gateway LoadBalancer (External) receives request
-2. Kong Gateway looks up route in dev-clientpatient-api-primary (10.234.241.251)
-3. Route config points to dev-clientpatient-api-svc (10.234.241.80)  
-4. ClusterIP service load-balances to healthy API pods
-5. API pod processes request and returns response
-
-Internal Request Flow:
-Another Pod → dev-clientpatient-api-svc (10.234.241.80) → API pods
-```
-
-### How This Connects to Our Study
-
-**In Our Study:**
-- One service per application
-- Direct ClusterIP access
-- Manual YAML management
-
-**In Production:**
-- Two services per application (standard + gateway config)
-- Automated service creation via Harness templates
-
----
-
-*This guide connects theoretical Kubernetes knowledge with real-world enterprise implementation patterns used in the Pulse platform.*
