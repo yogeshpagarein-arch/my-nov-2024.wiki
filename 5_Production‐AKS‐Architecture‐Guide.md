@@ -132,18 +132,12 @@ Desired State Maintained (Auto-healing)
 
 ### **📊 Comparison Matrix:**
 
-```
- Evolution of Deployment Approaches:
-┌─────────────────┬─────────────────┬─────────────────┬─────────────────┬──────────────────┐
-│ Method          │ YAML Type       │ Management      │ Used In         │ Pulse Uses       │
-├─────────────────┼─────────────────┼─────────────────┼─────────────────┼──────────────────┤
-│ kubectl apply   │ Raw K8s YAML    │ Manual          │ Learning/Testing│ ✅ Emergency Only│
-│ Helm Charts     │ Templated YAML  │ Semi-automated  │ Mid-size teams  │ ❌ Replaced      │
-│ GitOps (ArgoCD) │ Declarative     │ Automated       │ Large teams     │ ❌ Built into    │
-│                 │                 │                 │                 │   Harness        │
-│ Harness         │ Templated YAML  │ Enterprise CI/CD│ Production      │ ✅ Primary       │
-└─────────────────┴─────────────────┴─────────────────┴─────────────────┴──────────────────┘
-```
+| **Method** | **YAML Type** | **Management** | **Used In** | **Pulse Uses** |
+|------------|---------------|----------------|-------------|----------------|
+| kubectl apply | Raw K8s YAML | Manual | Learning/Testing | ✅ Emergency Only |
+| Helm Charts | Templated YAML | Semi-automated | Mid-size teams | ❌ Replaced |
+| GitOps (ArgoCD) | Declarative | Automated | Large teams | ❌ Built into Harness |
+| Harness | Templated YAML | Enterprise CI/CD | Production | ✅ Primary |
 
 ### **🔄 How They All Connect:**
 
