@@ -97,11 +97,8 @@ Shared Cluster Distribution:
 
 ### Node Pool Architecture
 
-*This guide demonstrates how foundational Kubernetes concepts scale to enterprise production environments with additional layers for security, routing, and operational management.*
-│ Resource Usage  │ Low (system overhead only)          │
-└─────────────────┴──────────────────────────────────────┘
-
-Control Plane Components (Azure Managed - NOT in System Pool):
+**Control Plane Components (Azure Managed - NOT in System Pool):**
+```
 ┌─────────────────┬──────────────────────────────────────┐
 │ Location        │ Azure's managed infrastructure       │
 │ Components      │ • API Server                        │
@@ -110,7 +107,9 @@ Control Plane Components (Azure Managed - NOT in System Pool):
 │                 │ • etcd                              │
 │ Access          │ Via private endpoints (VPN required)│
 │ Management      │ Fully managed by Azure              │
+│ Resource Usage  │ Low (system overhead only)          │
 └─────────────────┴──────────────────────────────────────┘
+```
 
 **From Our Original Study:**
 ```yaml
@@ -158,6 +157,7 @@ User Pool Characteristics:
 │ Node Types      │ Various VM sizes based on workload  │
 └─────────────────┴──────────────────────────────────────┘
 ```
+
 **Reference to Our Original Study:**
 ```
 From Our Study Guide - Remember the 26-Step AKS Process?
@@ -182,6 +182,48 @@ In Production:
 - **System Pool**: Critical infrastructure that must always be available
 - **User Pool**: Cost-optimized nodes that can be terminated/replaced for savings
 - **Isolation**: System components protected from application resource pressure
+
+---
+
+## Infrastructure as Code (Terraform)
+
+### Repository Structure & Management
+
+The complete cluster infrastructure is defined using **Terraform** in the `platform-infrastructure` repository:
+
+```
+C:\AI-Services\platform-infrastructure
+├── azure/
+│   └── k8s-cluster-infra/           # AKS cluster definitions
+│       ├── main.tf                  # Primary resource definitions
+│       ├── variables.tf             # Input variables
+│       ├── terraform.tf             # Terraform & provider config
+│       ├── outputs.tf               # Export values
+│       ├── data.tf                  # Data source lookups
+│       ├── locals.tf                # Computed local values
+│       │
+│       ├── tfvars/                  # Environment-specific values
+│       │   ├── dev-core.tfvars      # DEV environment
+│       │   ├── qa-core.tfvars       # QA environment
+│       │   ├── int-core.tfvars      # INT Primary
+│       │   ├── int-fa.tfvars        # INT Failover
+│       │   ├── prod-core.tfvars     # PROD Primary
+│       │   ├── prod-fa.tfvars       # PROD Failover
+│       │   ├── shared-int.tfvars    # Shared INT
+│       │   └── shared-prod.tfvars   # Shared PROD
+│       │
+│       └── backend/                 # Terraform state config
+│           ├── dev-core.tfbackend   # DEV state location
+│           ├── qa-core.tfbackend    # QA state location
+│           ├── int-core.tfbackend   # INT Primary state
+│           ├── int-fa.tfbackend     # INT Failover state
+│           ├── prod-core.tfbackend  # PROD Primary state
+│           ├── prod-fa.tfbackend    # PROD Failover state
+│           ├── shared-int.tfbackend # Shared INT state
+│           └── shared-prod.tfbackend# Shared PROD state
+└── .harness/                        # Harness CI/CD pipelines
+    └── Azure-K8S/                   # Deployment automation
+```
 
 ## Cluster Access & Security
 
@@ -223,4 +265,104 @@ Step 5: API Server returns → pod list to you
 
 ---
 
+## Service Types & Internal Communication
 
+### Production Service Architecture Pattern
+
+**From Our Study vs Production Reality:**
+
+```
+What We Studied (Single ClusterIP):
+└── ClusterIP Service → Pod
+
+Production Pattern (Dual ClusterIP):
+├── dev-clientpatient-api-svc (ClusterIP: 10.234.241.80) → Standard K8s Service → Pods
+└── dev-clientpatient-api-primary (ClusterIP: 10.234.241.251) → Kong Route Config
+```
+
+### Understanding the Dual Service Pattern
+
+#### **Service 1: dev-clientpatient-api-svc (Standard ClusterIP)**
+
+```yaml
+# Created by: service.enabled: true in values.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: dev-clientpatient-api-svc
+  namespace: dev-cirrus-clientpatient
+spec:
+  type: ClusterIP
+  clusterIP: 10.234.241.80
+  ports:
+  - port: 8080
+    targetPort: 8080
+    protocol: TCP
+  selector:
+    app: clientpatient-api
+```
+
+**Purpose:**
+- Standard Kubernetes service discovery
+- Internal pod-to-pod communication
+- Load balancing to healthy API pods
+- Service mesh integration point
+
+#### **Service 2: dev-clientpatient-api-primary (Kong Route Configuration)**
+
+```yaml
+# Created by: ingress.routes.primary.enabled: true in values.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: dev-clientpatient-api-primary
+  namespace: dev-cirrus-clientpatient
+  annotations:
+    konghq.com/service-config: |
+      path: /pims/clientpatient-api/
+      backend_service: dev-clientpatient-api-svc
+spec:
+  type: ClusterIP
+  clusterIP: 10.234.241.251
+  ports:
+  - port: 8080
+    targetPort: 8080
+    protocol: TCP
+```
+
+**Purpose:**
+- Kong Gateway route configuration
+- Tells Kong how to route external requests
+- Contains path mapping and backend service info
+- Authentication and rate limiting rules
+
+### Complete Traffic Flow Architecture
+
+```
+External Request Flow:
+https://gateway-dev.cvetgss.io/pims/clientpatient-api/api/v1/ping
+
+1. Kong Gateway LoadBalancer (External) receives request
+2. Kong Gateway looks up route in dev-clientpatient-api-primary (10.234.241.251)
+3. Route config points to dev-clientpatient-api-svc (10.234.241.80)  
+4. ClusterIP service load-balances to healthy API pods
+5. API pod processes request and returns response
+
+Internal Request Flow:
+Another Pod → dev-clientpatient-api-svc (10.234.241.80) → API pods
+```
+
+### How This Connects to Our Study
+
+**In Our Study:**
+- One service per application
+- Direct ClusterIP access
+- Manual YAML management
+
+**In Production:**
+- Two services per application (standard + gateway config)
+- Automated service creation via Harness templates
+
+---
+
+*This guide connects theoretical Kubernetes knowledge with real-world enterprise implementation patterns used in the Pulse platform.*
