@@ -1254,7 +1254,13 @@ Azure Function Pod → (Mesh Permission Check) → ClientPatient API Pod
 - Requires MeshTrafficPermission resources
 ```
 
-## 🌐 **Kong Gateway Architecture**
+---
+
+## **SECTION 6: Deployment & Management**
+
+---
+
+*This guide connects theoretical Kubernetes knowledge with real-world enterprise implementation patterns used in the Pulse platform.*
 
 ### **External vs Internal Gateway Access**
 
