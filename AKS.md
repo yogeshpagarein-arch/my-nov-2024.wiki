@@ -541,86 +541,8 @@ The external gateway returning 404 suggests the path `/pims/clientpatient-api/` 
 
 ## From Study YAML to Production Harness
 
-### Evolution of Deployment Approaches
 
-**What We Studied vs Production Implementation:**
 
-| **Method** | **YAML Type** | **Management** | **Used In** | **Pulse Uses** |
-|------------|---------------|----------------|-------------|----------------|
-| kubectl apply | Raw K8s YAML | Manual | Learning/Testing | ✅ Emergency Only |
-| Helm Charts | Templated YAML | Semi-automated | Mid-size teams | ❌ Replaced |
-| GitOps (ArgoCD) | Declarative | Automated | Large teams | ❌ Built into Harness |
-| Harness | Templated YAML | Enterprise CI/CD | Production | ✅ Primary |
-
-### How Harness Creates Your Services
-
-**Your services are created by this configuration:**
-
-```yaml
-# values.yaml (Base configuration)
-service:
-  enabled: true                    # Creates: dev-clientpatient-api-svc
-
-ingress:
-  routes:
-    primary:
-      enabled: true                # Creates: dev-clientpatient-api-primary
-      path: /pims/clientpatient-api/
-```
-
-**Template Processing Flow:**
-```
-values.yaml Configuration:
-  ↓
-Harness Template Engine:
-  ↓
-Generated Kubernetes YAML:
-
-# From service.enabled: true
-apiVersion: v1
-kind: Service
-metadata:
-  name: dev-clientpatient-api-svc
-spec:
-  type: ClusterIP
-  clusterIP: 10.234.241.80
-  ports:
-  - port: 8080
-  selector:
-    app: clientpatient-api
-
----
-# From ingress.routes.primary.enabled: true  
-apiVersion: v1
-kind: Service
-metadata:
-  name: dev-clientpatient-api-primary
-  annotations:
-    konghq.com/plugins: "rate-limiting, auth"
-spec:
-  type: ClusterIP
-  clusterIP: 10.234.241.251
-  ports:
-  - port: 8080
-```
-
-### Environment Management
-
-**How Different Environments Work:**
-
-```
-Base Configuration (values.yaml):
-├── service.enabled: true
-├── ingress.routes.primary.enabled: true
-└── container.image: "clientpatient-api"
-
-Environment Overrides:
-├── DEV: Uses latest image, debug logging
-├── QA: Uses tested image, normal logging  
-├── PROD: Uses stable image, minimal logging, more replicas
-```
-
----
 
 ## Complete Request Flow Examples
 
