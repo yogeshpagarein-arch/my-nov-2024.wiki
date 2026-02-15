@@ -350,7 +350,7 @@ URL: https://k8s-gateway-oss-internal-dev-us-c01.cvetgss.io
 ```
 
 **Configuration Steps Completed:**
-1. **Kong Gateway Pod** deployed in AKS cluster (namespace: `dev-kong-ent`)
+1. **Kong Gateway Pod** deployed in AKS cluster (namespace: `kong-gateway-oss-internal`)
 2. **Internal Service** created with private IP (10.62.0.8)
 3. **Host file entry** required for DNS resolution
 4. **Route configurations** created in Kong
@@ -529,7 +529,73 @@ dev-clientpatient-api-svc (Actual Service)
 
 ---
 
-## **SECTION 6: External Gateway Setup Process**
+## **SECTION 6A: Internal Gateway Setup Process (Already Completed)**
+
+### What Was Already Done to Make Internal Gateway Work
+
+**Internal Gateway is already working because these steps were completed:**
+
+**Step 1: Kong Gateway OSS Deployment**
+```yaml
+# Kong Gateway OSS deployed in AKS cluster
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kong-gateway-oss
+  namespace: kong-gateway-oss-internal  # Internal gateway namespace
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: kong-gateway-oss
+```
+
+**Step 2: Internal Service Creation**
+```yaml
+# Internal service with private IP
+apiVersion: v1
+kind: Service
+metadata:
+  name: kong-gateway-oss-internal-service
+  namespace: kong-gateway-oss-internal
+spec:
+  type: ClusterIP
+  clusterIP: 10.62.0.8  # Private IP within AKS cluster
+  ports:
+  - port: 80
+    targetPort: 8000
+```
+
+**Step 3: Route Configuration (Your API)**
+```yaml
+# Your ClientPatient API route config (already exists)
+apiVersion: v1
+kind: Service
+metadata:
+  name: dev-clientpatient-api-primary
+  namespace: dev-cirrus-clientpatient
+  annotations:
+    konghq.com/service-config: |
+      path: /pims/clientpatient-api/
+      backend_service: dev-clientpatient-api-svc
+```
+
+**Step 4: Why Host File Entry is Needed**
+```
+# Required host file entry:
+10.62.0.8    k8s-gateway-oss-internal-dev-us-c01.cvetgss.io
+
+Reason: Private IP (10.62.0.8) is not accessible via public DNS
+```
+
+**Result: Internal Gateway Working**
+- ✅ URL: `https://k8s-gateway-oss-internal-dev-us-c01.cvetgss.io`
+- ✅ Access: VPN + Host file required
+- ✅ Routes: Configured to forward to your ClientPatient API
+
+---
+
+## **SECTION 6B: External Gateway Setup Process (Still Required)**
 
 ### How to Configure External Gateway
 
