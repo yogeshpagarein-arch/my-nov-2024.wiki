@@ -926,49 +926,90 @@ User Journey: Buying a Product
 1. USER VISITS WEBSITE
 User types: shop.example.com
                      │
-2. AZURE LOAD BALANCER
-Azure Load Balancer (Public IP)
-• Receives user request
-• Routes to frontend-service
-                     │
-3. FRONTEND SERVICE  
-frontend-service (Internal Load Balancer)
+2. FRONTEND SERVICE (LoadBalancer) = AZURE LOAD BALANCER
+frontend-service automatically creates Azure Load Balancer (Public IP)
+• Receives user request from internet
 • Distributes traffic between 2 frontend pods
 • Round-robin: Pod 1 → Pod 2 → Pod 1
                      │
-4. FRONTEND POD     
+3. FRONTEND POD     
 Frontend Pod (React/Angular App)
 • Serves HTML, CSS, JavaScript
 • User sees product catalog
 • User clicks "Buy Now"
                      │ AJAX call to API
-5. API SERVICE      
-api-service (Internal Load Balancer)
+4. API SERVICE (ClusterIP)     
+api-service (Internal Only - No external access)
 • Routes API calls between 3 API pods
 • Load balances: POST /orders
                      │
-6. API POD          
+5. API POD          
 API Pod (Business Logic)
 • Validates order data
 • Checks inventory
 • Calculates total price
 • Needs to save order to database
                      │ SQL query
-7. MYSQL SERVICE    
-mysql (StatefulSet Service)
+6. MYSQL SERVICE (ClusterIP)   
+mysql (StatefulSet Service - Internal Only)
 • Always routes to the same MySQL pod
 • Provides stable database connection
                      │
-8. MYSQL POD        
+7. MYSQL POD        
 MySQL Pod (Database)
 • Executes: INSERT INTO orders...
 • Stores data on persistent volume
 • Returns: Order saved successfully
                      │
-9. RESPONSE FLOWS BACK
+8. RESPONSE FLOWS BACK
 MySQL → API Pod → Frontend Pod → User
 "Order confirmed! Thank you for your purchase!"
 ```
+
+### Important Clarification: LoadBalancer Service = Azure Load Balancer
+
+**You're absolutely correct!** The **Azure Load Balancer** and **frontend-service (LoadBalancer)** are **THE SAME THING**, not separate components.
+
+#### How Kubernetes LoadBalancer Service Works:
+```
+When you create this YAML:
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend-service
+spec:
+  type: LoadBalancer     # 👈 This line does the magic!
+  selector:
+    app: frontend
+  ports:
+  - port: 80
+
+Kubernetes automatically:
+1. Creates Azure Load Balancer with public IP
+2. Configures load balancer to point to your pods
+3. frontend-service IS the Azure Load Balancer
+```
+
+#### Corrected Flow:
+```
+1. User → frontend-service (which IS Azure Load Balancer) → Frontend Pods
+   NOT: User → Azure Load Balancer → frontend-service → Frontend Pods
+```
+
+#### The Truth About Service Types:
+```
+type: LoadBalancer = External access (creates cloud load balancer)
+type: ClusterIP   = Internal access only (no external IP)
+
+frontend-service (LoadBalancer) = Azure Load Balancer (Public IP)
+api-service (ClusterIP)        = Internal only (Private IP)
+mysql (ClusterIP)              = Internal only (Private IP)
+```
+
+So there are actually only **3 components** in the network flow, not 4:
+1. **frontend-service (LoadBalancer)** = Azure Load Balancer with public IP
+2. **api-service (ClusterIP)** = Internal load balancer
+3. **mysql (ClusterIP)** = Internal database connection
 
 ### Why Each Component is Designed This Way
 
