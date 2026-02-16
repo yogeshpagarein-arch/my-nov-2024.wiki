@@ -309,38 +309,6 @@ k8s-aks-dev-us-c01-pr (Your AKS Cluster)
 - **URL**: `gateway-dev.cvetgss.io`
 - **Kong Version**: Enterprise (advanced features)
 
-### Understanding Gateway Architecture in AKS
-
-**Yes, both Internal and External Gateways are part of AKS!**
-
-**AKS Cluster Structure:**
-```
-k8s-aks-dev-us-c01-pr (Your AKS Cluster)
-├── kong-gateway-oss-internal namespace
-│   └── Kong Gateway Pods (Internal) ← OSS version for development
-├── dev-kong-ent namespace  
-│   └── Kong Gateway Pods (External) ← Enterprise version for production
-├── dev-cirrus-clientpatient namespace
-│   └── Your ClientPatient API Pods ← Your actual microservice
-└── Other namespaces with other microservices...
-```
-
-**What are Internal vs External Gateways?**
-
-**Internal Gateway Configuration:**
-- **Purpose**: Development and internal testing access
-- **Namespace**: `kong-gateway-oss-internal` 
-- **Access**: Private network only (VPN required)
-- **URL**: `k8s-gateway-oss-internal-dev-us-c01.cvetgss.io`
-- **Kong Version**: OSS (Open Source)
-
-**External Gateway Configuration:**
-- **Purpose**: Production internet-facing access
-- **Namespace**: `dev-kong-ent`
-- **Access**: Public internet (when configured)
-- **URL**: `gateway-dev.cvetgss.io`
-- **Kong Version**: Enterprise (advanced features)
-
 ### Internal Gateway Configuration
 
 **What "Internal Gateway is configured" means:**
